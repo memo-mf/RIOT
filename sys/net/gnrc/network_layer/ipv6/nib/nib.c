@@ -41,7 +41,7 @@
 #include "_nib-6lr.h"
 #include "_nib-slaac.h"
 
-#define ENABLE_DEBUG 0
+#define ENABLE_DEBUG 1
 #include "debug.h"
 
 #if IS_ACTIVE(ENABLE_DEBUG)
@@ -513,12 +513,12 @@ void gnrc_ipv6_nib_handle_timer_event(void *ctx, uint16_t type)
             _handle_snd_mc_ra(ctx);
             break;
         case GNRC_IPV6_NIB_ROUTE_TIMEOUT:
-            if (_nib_is_in_mc_entries(ctx))
-            {
-                _nib_ft_mc_prune(ctx);
-            } else {
-                _nib_ft_remove(ctx);
-            }
+            DEBUG("nib: GNRC_IPV6_NIB_ROUTE_TIMEOUT timer event\n");
+            _nib_ft_remove(ctx);
+            break;
+        case GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT:
+            DEBUG("nib: GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT timer event\n");
+            _nib_ft_mc_prune((_nib_mc_nexthop_t *) ctx);
             break;
 #endif  /* CONFIG_GNRC_IPV6_NIB_ROUTER */
 #if IS_ACTIVE(CONFIG_GNRC_IPV6_NIB_6LR)

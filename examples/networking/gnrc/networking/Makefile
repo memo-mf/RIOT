@@ -17,7 +17,7 @@ USEMODULE += gnrc_icmpv6_error
 USEMODULE += gnrc_ipv6_router_default
 # Add a routing protocol
 USEMODULE += gnrc_rpl
-USEMODULE += auto_init_gnrc_rpl
+#USEMODULE += auto_init_gnrc_rpl
 # Additional networking modules that can be dropped if not needed
 USEMODULE += gnrc_icmpv6_echo
 USEMODULE += gnrc_pktshark_default
@@ -54,6 +54,9 @@ endif
 # Uncomment the following 2 lines to specify static link lokal IPv6 address
 # this might be useful for testing, in cases where you cannot or do not want to
 # run a shell with ifconfig to get the real link lokal address.
+
+CFLAGS += -DCONFIG_GNRC_NETIF_IPV6_GROUPS_NUMO=10
+CFLAGS += -DCONFIG_GNRC_NETIF_IPV6_ADDRS_NUMOF=5
 #IPV6_STATIC_LLADDR ?= '"fe80::cafe:cafe:cafe:1"'
 #CFLAGS += -DCONFIG_GNRC_IPV6_STATIC_LLADDR=$(IPV6_STATIC_LLADDR)
 

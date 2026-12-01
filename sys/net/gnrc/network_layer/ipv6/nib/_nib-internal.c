@@ -538,6 +538,7 @@ _nib_offl_mc_entry_t *_nib_offl_mc_alloc(const ipv6_addr_t *next_hop, unsigned i
 
     assert((pfx != NULL) && (!ipv6_addr_is_unspecified(pfx)) &&
            (pfx_len > 0) && (pfx_len <= 128) && ipv6_addr_is_multicast(pfx));
+    assert(next_hop != NULL);
 
 
     DEBUG("nib: Allocating off-link-entry for MC adress "
@@ -566,34 +567,42 @@ _nib_offl_mc_entry_t *_nib_offl_mc_alloc(const ipv6_addr_t *next_hop, unsigned i
 
             if (tmp->num_next_hops < CONFIG_GNRC_IPV6_NIB_OFFL_NEXTHOP_NUMOF) {
                 for(uint8_t j = 0; j < tmp->num_next_hops; j++) {
+                    if (tmp->next_hop_list[j].next_hop == NULL) {
+                        continue;
+                    }
+                    
                     if(ipv6_addr_equal(&tmp->next_hop_list[j].next_hop->ipv6, next_hop)) {
                         DEBUG("nib: Next Hop already listed in this entry\n");
 
                         /* del & set new timer event with new route time out*/
+                        DEBUG("nib: route lifetime set to %lu ms.\n", (unsigned long) lifetime);
                         _evtimer_del(tmp->next_hop_list[j].route_timeout);
-                        _evtimer_add(&tmp->next_hop_list[j], GNRC_IPV6_NIB_ROUTE_TIMEOUT,
+                        _evtimer_add(&tmp->next_hop_list[j], GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT,
                                      tmp->next_hop_list[j].route_timeout, lifetime);
                         return tmp;
                     }
                 }
-                if (!tmp->next_hop_list[tmp->num_next_hops].next_hop &&
-                    !(tmp->next_hop_list[tmp->num_next_hops].next_hop = _nib_onl_alloc(next_hop, iface))) 
+
+                _nib_mc_nexthop_t *nh = &tmp->next_hop_list[tmp->num_next_hops];
+                if (!nh->next_hop &&
+                    !(nh->next_hop = _nib_onl_alloc(next_hop, iface))) 
                 {
                     return NULL;
                 }
                 DEBUG("New next hop added to entry, incrementing num_next_hops, setting timer\n");
-                tmp->num_next_hops++;
-                _nib_mc_nexthop_t *next_hop = &tmp->next_hop_list[tmp->num_next_hops];
+            
+                nh->next_hop->mode |= _DST;
 
                 int route_timeout_slot = _nib_mc_alloc_route_timeout_slot(tmp);
-                if (route_timeout_slot > 0)
+                if (route_timeout_slot >= 0)
                 {
-                    next_hop->route_timeout = &tmp->route_timeouts[route_timeout_slot];
-                    _evtimer_add(next_hop, GNRC_IPV6_NIB_ROUTE_TIMEOUT, next_hop->route_timeout, lifetime);
+                    DEBUG("nib: route lifetime set to %lu ms.\n", (unsigned long) lifetime);
+                    nh->route_timeout = &tmp->route_timeouts[route_timeout_slot];
+                    _evtimer_add(nh, GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT, nh->route_timeout, lifetime);
                 }
-                
-                
-                next_hop->hop_index = tmp->num_next_hops-1;
+                nh->hop_index = tmp->num_next_hops;
+                nh->offl_mc_entry = tmp;
+                tmp->num_next_hops++;
                 return tmp;
             }
         }
@@ -604,27 +613,29 @@ _nib_offl_mc_entry_t *_nib_offl_mc_alloc(const ipv6_addr_t *next_hop, unsigned i
             memset(dst, 0, sizeof(_nib_offl_mc_entry_t));
             return NULL;
         }
-        DEBUG("NIB: new offl Multicast entry added ");
+        DEBUG("NIB: new offl Multicast entry added \n");
         _override_node(next_hop, iface, dst->next_hop_list[0].next_hop);
         dst->next_hop_list[0].next_hop->mode |= _DST;
         dst->next_hop_list[0].hop_index = 0;
+        dst->next_hop_list[0].offl_mc_entry = dst;
         ipv6_addr_init_prefix(&dst->pfx, pfx, pfx_len);
         dst->pfx_len = pfx_len;
         dst->num_next_hops = 1;
-        dst->mode = _FT;
+        dst->mode |= _FT;
 
         int route_timeout_slot = _nib_mc_alloc_route_timeout_slot(dst);
-        if (route_timeout_slot > 0)
+        if (route_timeout_slot >= 0)
         {
+            DEBUG("nib: route lifetime set to %lu ms.", (unsigned long) lifetime);
             dst->next_hop_list[0].route_timeout = &dst->route_timeouts[route_timeout_slot];
-           _evtimer_add(&dst->next_hop_list[0], GNRC_IPV6_NIB_ROUTE_TIMEOUT,
+           _evtimer_add(&dst->next_hop_list[0], GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT,
                          &dst->route_timeouts[route_timeout_slot], lifetime);
         }
         
         
 
         /*REMOVE: Just for testing purposes*/
-        char addr_str[IPV6_ADDR_MAX_STR_LEN];
+        /*char addr_str[IPV6_ADDR_MAX_STR_LEN];
         DEBUG("with next hop: %s\n", ipv6_addr_to_str(addr_str, &dst->next_hop_list[0].next_hop->ipv6, sizeof(addr_str)));
         
         for (u_int8_t k = 0; k < 4; k++)
@@ -640,11 +651,9 @@ _nib_offl_mc_entry_t *_nib_offl_mc_alloc(const ipv6_addr_t *next_hop, unsigned i
             else{
                 DEBUG("\n");
             }   
-        }
+        }*/
     }
     return dst;
-
-
 }
 
 static inline bool _in_dsts(const _nib_offl_entry_t *dst)
@@ -678,6 +687,10 @@ void _nib_offl_clear(_nib_offl_entry_t *dst)
         if (dst->next_hop != NULL) {
             _nib_offl_entry_t *ptr;
             for (ptr = _dsts; _in_dsts(ptr); ptr++) {
+                // ignore the actual entry we are comparing this with
+                if (ptr == dst) {
+                    continue;
+                }
                 /* there is another dst pointing to next-hop => only remove dst */
                 if ((dst != ptr) && (dst->next_hop == ptr->next_hop)) {
                     break;
@@ -726,14 +739,10 @@ void _nib_offl_mc_clear(_nib_offl_mc_entry_t *dst)
         for (u_int8_t i = 0; i < dst->num_next_hops; i++)
         {
             if (dst->next_hop_list[i].next_hop != NULL) {
-
-
-            /* TODO: Maybe extra helper function for this check, as we need the
-            *        fucntionality in other places too*/
-
             // check standard Unicast FT entries _dsts
             _nib_offl_entry_t *ptr;
             for (ptr = _dsts; _in_dsts(ptr); ptr++) {
+
                 /* there is a unicast dst pointing to next-hop => only remove dst */
                 if (dst->next_hop_list[i].next_hop == ptr->next_hop) {
                     break;
@@ -742,6 +751,10 @@ void _nib_offl_mc_clear(_nib_offl_mc_entry_t *dst)
             // check Multicast FT entries
             _nib_offl_mc_entry_t *mc_ptr;
             for (mc_ptr = _mc_dsts; _in_mc_dsts(mc_ptr); mc_ptr++) {
+                // ignore the actual MC entry we are comparing this with
+                if (mc_ptr == dst) {
+                    continue;
+                }
                 /* there is another MC dst pointing to next-hop => only remove dst */
 
                 for (uint8_t j = 0; j < mc_ptr->num_next_hops; j++)
@@ -775,56 +788,108 @@ void _nib_offl_mc_prune(_nib_mc_nexthop_t *mc_next_hop)
     /* TODO: disect this entry and remove respective components, check if no 
     *  next hops anymore-> remove whole MC entry
     */
+    DEBUG("nib: reached _nib_ft_mc_prune, now pruning next hop at idx=%u with on link node: %p\n", mc_next_hop->hop_index, (void *) mc_next_hop->next_hop);
     _nib_offl_mc_entry_t *offl_mc_entry = mc_next_hop->offl_mc_entry;
 
-
+    if (offl_mc_entry == NULL)
+    {
+        DEBUG("nib: off link MC entry is NULL, should not happen.\n");
+    }
+    
     // check standard Unicast FT entries _dsts
     _nib_offl_entry_t *ptr;
+    DEBUG("nib: --> 1: check is used in UC Route\n");
     for (ptr = _dsts; _in_dsts(ptr); ptr++) {
         /* there is a unicast dst pointing to next-hop onl entry 
-            => only from this MC entries next_hop_list */
+            => remove only from this MC entrie's next_hop_list */
         if (mc_next_hop->next_hop == ptr->next_hop) {
+            DEBUG("nib:         there is another dst (Unicast), only remove from this MC entrie's next_hop_list \n");
             break;
         }
     }
     // check Multicast FT entries
     _nib_offl_mc_entry_t *mc_ptr;
+    DEBUG("nib: --> 2: check is used in other MC Route\n");
     for (mc_ptr = _mc_dsts; _in_mc_dsts(mc_ptr); mc_ptr++) {
+        // ignore the actual MC entry we are comparing this with
+        if (mc_ptr == offl_mc_entry) {
+            DEBUG("nib:         next hop actually belongs to an existing MC entry\n");
+            continue;
+        }
         /* there is another MC dst pointing to next-hop onl entry 
-            => only from this MC entries next_hop_list */
+             => remove only from this MC entries next_hop_list */
         for (uint8_t j = 0; j < mc_ptr->num_next_hops; j++) {
             if ((offl_mc_entry != mc_ptr) 
                  && (mc_next_hop->next_hop == mc_ptr->next_hop_list[j].next_hop)) {
+                DEBUG("nib:         there is another MC entry, only remove from this MC entrie's next_hop_list \n");
                 break;
             }
         }
     }
     /* we iterated and found no further off link entry pointing to next-hop */
+    DEBUG("nib: --> 3: ");
+    if (_in_dsts(ptr))
+    {
+        DEBUG("There is another UC entry using this on-link node. ");
+    } else {
+        DEBUG("There is no other UC entry using this on-link node. ");
+    }
+    if (_in_mc_dsts(mc_ptr))
+    {
+        DEBUG("There is another MC entry using this on-link node.");
+    } else {
+        DEBUG("There is no other MC entry using this on-link node. ");
+    }
+    DEBUG("\n");
+    
     if (!_in_dsts(ptr) && !_in_mc_dsts(mc_ptr)) {
+        DEBUG("nib: --> 4: removing onl node\n");
         mc_next_hop->next_hop->mode &= ~(_DST);
         _nib_onl_clear(mc_next_hop->next_hop);
     }
+    DEBUG("nib: --> 5: removing next hop entry and reordering the array \n");
     _nib_offl_mc_remove_from_next_hop_list(mc_next_hop);
-    memset(mc_next_hop, 0, sizeof(_nib_mc_nexthop_t));
+
+    // no more next hops -> remove whole entry
+    if (offl_mc_entry->num_next_hops == 0)
+    {
+        offl_mc_entry->mode &= ~(_FT);
+        _nib_offl_mc_clear(offl_mc_entry);
+    }
+    
 }
 
 void _nib_offl_mc_remove_from_next_hop_list(_nib_mc_nexthop_t *next_hop) 
-{
+{   
+    DEBUG("nib: reached _nib_offl_mc_remove_from_next_hop_list. \n");
+    if (next_hop ==NULL || next_hop->offl_mc_entry == NULL) {
+        DEBUG("nib: next hop or off-link MC entry is NULL. \n");
+        return;
+    }
     _nib_offl_mc_entry_t *offl_mc_entry = next_hop->offl_mc_entry;
-    if (next_hop->hop_index > offl_mc_entry->num_next_hops) {
+    if (offl_mc_entry->num_next_hops == 0) {
+        DEBUG("nib: no next_hops to remove from this entry. \n");
+        return;
+    }
+    
+    if (next_hop->hop_index >= offl_mc_entry->num_next_hops) {
         return;
     }
     _evtimer_del(next_hop->route_timeout);
     _nib_mc_free_route_timeout_slot(next_hop->offl_mc_entry, next_hop->hop_index);
     offl_mc_entry->num_next_hops -= 1;
-    DEBUG("nib: MC Removing single next hop, Copying others to the front\n");
+    DEBUG("nib: MC Removing single next hop, Copying others to the front. \n");
     for (uint8_t i = next_hop->hop_index; i < offl_mc_entry->num_next_hops; i++)
         {
             offl_mc_entry->next_hop_list[i] = offl_mc_entry->next_hop_list[i + 1];
             offl_mc_entry->next_hop_list[i].hop_index = i;
-            offl_mc_entry->next_hop_list[i].route_timeout->msg.content.ptr = &offl_mc_entry->next_hop_list[i];
+            if (offl_mc_entry->next_hop_list[i].route_timeout != NULL) {
+                offl_mc_entry->next_hop_list[i].route_timeout->msg.content.ptr = &offl_mc_entry->next_hop_list[i];
+            }
+            
+            
         }
-    
+    memset(&offl_mc_entry->next_hop_list[offl_mc_entry->num_next_hops], 0, sizeof(_nib_mc_nexthop_t));
 }
 
 

@@ -1162,16 +1162,6 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint
         return;
     }
 
-    /* REMOVE: For Testing Only, advertise Multicast Address*/
-    /*ipv6_addr_t multicast_target;
-    ipv6_addr_from_str(&multicast_target, "ff0e::1234");
-    DEBUG("RPL: Send DAO - building Multicast Dummy target %s/128\n", _ip_addr_str(&multicast_target));
-    if ((pkt = _dao_target_build(pkt, &multicast_target, IPV6_ADDR_BIT_LEN)) == NULL) {
-        DEBUG("RPL: Send DAO - no space left in packet buffer\n");
-        return;
-    }
-    */
-
     bool local_instance = (inst->id & GNRC_RPL_INSTANCE_ID_MSB) ? true : false;
 
     if (local_instance) {

@@ -223,7 +223,7 @@ typedef struct {
 } _nib_offl_entry_t;
 
 
-/* TODO:    check if necessary for modularity/ only relevant for Multicasting 
+/* TODO_MC:    check if necessary for modularity/ only relevant for Multicasting 
             #if IS_ACTIVE(CONFIG_GNRC_IPV6_NIB_ROUTER)
             */
 
@@ -958,9 +958,9 @@ static inline void _nib_ft_mc_remove(_nib_offl_mc_entry_t *nib_offl_mc)
 }
 
 static inline void _nib_ft_mc_prune(_nib_mc_nexthop_t *mc_next_hop)
-{
-    _evtimer_del(mc_next_hop->route_timeout);
+{   
     _nib_offl_mc_prune(mc_next_hop);
+    _evtimer_del(mc_next_hop->route_timeout);
 }
 #endif  /* CONFIG_GNRC_IPV6_NIB_ROUTER */
 

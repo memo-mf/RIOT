@@ -93,7 +93,8 @@ int gnrc_ipv6_nib_ft_add(const ipv6_addr_t *dst, unsigned dst_len,
         if (ptr == NULL) {
             res = -ENOMEM;
         }
-        else if (ltime_ms > 0) {
+        else if (ltime_ms > 0 || ltime_ms == 0) {
+            DEBUG("nib: route lifetime set to %lu ms.\n", (unsigned long) ltime_ms);
             _evtimer_add(ptr, GNRC_IPV6_NIB_ROUTE_TIMEOUT,
                          &ptr->route_timeout, ltime_ms);
         }
@@ -220,7 +221,7 @@ bool gnrc_ipv6_nib_ft_iter(const ipv6_addr_t *next_hop, unsigned iface,
        
     entry = *state;
     
-    /*TODO: guard entry against being something else then _nib_dr_entry_t ??*/
+    /*TODO_MC: guard entry against being something else then _nib_dr_entry_t ??*/
     while ((entry = _nib_drl_iter(entry))) {
         if ((entry->next_hop != NULL) &&
             ((iface == 0) || (iface == _nib_onl_get_if(entry->next_hop))) &&

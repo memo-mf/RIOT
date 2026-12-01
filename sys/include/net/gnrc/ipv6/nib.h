@@ -200,6 +200,16 @@ extern "C" {
 #define GNRC_IPV6_NIB_ROUTE_TIMEOUT         (0x4fd0U)
 
 /**
+ * @brief   Multicast Route timeout event.
+ *
+ * This message type is for the event of a Multicast next hop route timeout. 
+ * The expected message context is a valid next hop representing the route.
+ *
+ * @note    Only handled with @ref CONFIG_GNRC_IPV6_NIB_ROUTER != 0
+ */
+#define GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT       (0x4fd6U)
+
+/**
  * @brief   Perform DAD event.
  *
  * This message type is for performing DAD for a given address. The expected

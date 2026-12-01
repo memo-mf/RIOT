@@ -312,6 +312,10 @@ static void *_event_loop(void *args)
     while (1) {
         DEBUG("ipv6: waiting for incoming message.\n");
         msg_receive(&msg);
+        if (msg.type == GNRC_IPV6_NIB_ROUTE_TIMEOUT)
+        {
+            DEBUG("ipv6: msg type=0x4fd0 (NIB_ROUTE_TIMEOUT)\n");
+        }
 
         switch (msg.type) {
             case GNRC_NETAPI_MSG_TYPE_RCV:
@@ -361,6 +365,8 @@ static void *_event_loop(void *args)
             case GNRC_IPV6_NIB_RTR_TIMEOUT:
             case GNRC_IPV6_NIB_RECALC_REACH_TIME:
             case GNRC_IPV6_NIB_REREG_ADDRESS:
+            case GNRC_IPV6_NIB_ROUTE_TIMEOUT:
+            case GNRC_IPV6_NIB_MC_ROUTE_TIMEOUT:
             case GNRC_IPV6_NIB_DAD:
             case GNRC_IPV6_NIB_VALID_ADDR:
                 DEBUG("ipv6: NIB timer event received\n");
