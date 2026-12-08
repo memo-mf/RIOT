@@ -765,6 +765,168 @@ static void _send_multicast(gnrc_pktsnip_t *pkt, bool prep_hdr,
     }
 }
 
+static void _send_L3_multicast(gnrc_pktsnip_t *pkt, bool prep_hdr, ipv6_addr_t *next_hop,
+                          gnrc_netif_t *netif, u_int8_t netif_hdr_flags) 
+{
+    gnrc_ipv6_nib_nc_t nce;
+    if (gnrc_ipv6_nib_get_next_hop_l2addr(next_hop, netif, pkt,
+                                          &nce) < 0) {
+        /* packet is released by NIB */
+        DEBUG("ipv6: no link-layer address or interface for next hop to %s\n",
+              ipv6_addr_to_str(addr_str, next_hop, sizeof(addr_str)));
+        return;
+    }
+    
+    assert(netif != NULL);
+    DEBUG("ipv6: add interface header to packet\n");
+    if ((pkt = _create_netif_hdr(nce.l2addr, nce.l2addr_len, pkt,
+                                    netif_hdr_flags)) == NULL) {
+        return;
+    }
+    /* prep_hdr => The packet is from me */
+    if (_fragment_pkt_if_needed(pkt, netif, prep_hdr)) {
+        DEBUG("ipv6: packet is fragmented\n");
+        return;
+    }
+    DEBUG("ipv6: send L3 MC as unicast over interface %" PRIkernel_pid "\n",
+            netif->pid);
+
+    _send_to_iface(netif, pkt);
+
+}
+
+static void _forward_rpl_multicast_hop(gnrc_pktsnip_t *pkt, bool prep_hdr, ipv6_addr_t *next_hop,
+                          gnrc_netif_t *netif, ipv6_addr_t *prev_hop, u_int8_t netif_hdr_flags) 
+{   
+    if (netif == NULL) {
+        gnrc_pktbuf_release(pkt);       
+        return;
+    }
+    // when forwarding...                           ...check not to previous hop
+    if ((prep_hdr == false) && (prev_hop != NULL) && ipv6_addr_equal(next_hop, prev_hop)) {
+        DEBUG("ipv6: ");
+        gnrc_pktbuf_release(pkt);
+        return;
+           
+    }
+    DEBUG("ipv6: L3 Multicast next hop: %s \n",
+        ipv6_addr_to_str(addr_str, next_hop, sizeof(addr_str)));
+    _send_L3_multicast(pkt, prep_hdr, next_hop, netif, netif_hdr_flags); 
+}
+
+/*
+    Takes pkt to a routable multicast address/group and forwards as 
+*/
+static void _forward_rpl_multicast(gnrc_pktsnip_t *pkt, bool prep_hdr,
+                          //gnrc_netif_t *netif, 
+                          ipv6_addr_t *prev_hop) 
+{
+    gnrc_pktsnip_t *tmp_pkt;
+    ipv6_hdr_t *ipv6_hdr;
+    u_int8_t netif_hdr_flags = 0U;
+
+    DEBUG("ipv6: Multicast Package forwarding:\n");
+
+    // analog to _send() some sorting and checks first
+    if (pkt->type == GNRC_NETTYPE_NETIF) {
+        const gnrc_netif_hdr_t *netif_hdr = pkt->data;
+        netif_hdr_flags = netif_hdr->flags &
+                          ~(GNRC_NETIF_HDR_FLAGS_BROADCAST |
+                            GNRC_NETIF_HDR_FLAGS_MULTICAST);
+
+                            tmp_pkt = gnrc_pktbuf_start_write(pkt);
+        if (tmp_pkt == NULL) {
+            DEBUG("ipv6: unable to get write access to netif header, dropping packet\n");
+            gnrc_pktbuf_release(pkt);
+            return;
+        }
+        pkt = gnrc_pktbuf_remove_snip(tmp_pkt, tmp_pkt);
+        
+    }
+    if (pkt->type != GNRC_NETTYPE_IPV6) {
+        DEBUG("ipv6: unexpected packet type\n");
+        gnrc_pktbuf_release_error(pkt, EINVAL);
+        return;
+    }
+    if (ipv6_addr_is_unspecified(&((ipv6_hdr_t *)pkt->data)->dst)) {
+        DEBUG("ipv6: destination address is unspecified address (::), "
+              "dropping packet \n");
+        gnrc_pktbuf_release_error(pkt, EINVAL);
+        return;
+    }
+    tmp_pkt = gnrc_pktbuf_start_write(pkt);
+    if (tmp_pkt == NULL) {
+        DEBUG("ipv6: unable to get write access to IPv6 header, dropping packet\n");
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+    pkt = tmp_pkt;
+
+    ipv6_hdr = pkt->data;
+
+    // get ft for MC destination address (ipv6 on link)
+    gnrc_ipv6_nib_ft_t mc_routes = {0};
+    gnrc_ipv6_nib_ft_t default_route = {0};
+    ipv6_addr_t unspec = IPV6_ADDR_UNSPECIFIED;
+    size_t num_candidates = 0;
+    int mc_res = gnrc_ipv6_nib_ft_get(&ipv6_hdr->dst, NULL, &mc_routes);
+    int df_res = gnrc_ipv6_nib_ft_get(&unspec, NULL, &default_route);
+
+    if (mc_res == 0){
+        num_candidates += mc_routes.num_next_hops;
+    }
+    if (df_res == 0){
+        num_candidates += 1;
+    }
+    if (num_candidates == 0){
+        DEBUG("ipv6: no route to forward to, dropping packet\n");
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+    if (num_candidates > 1) {
+        gnrc_pktbuf_hold(pkt, num_candidates -1);
+    }
+
+    // right now only using one interface anyway
+    gnrc_netif_t *netif_out = NULL;
+    if (mc_res == 0) {
+        netif_out = gnrc_netif_get_by_pid(mc_routes.iface);
+    }
+    if ((netif_out == NULL) && (df_res == 0)) {
+        netif_out = gnrc_netif_get_by_pid(default_route.iface);
+    }
+    if (netif_out == NULL) {
+        DEBUG("ipv6: No netif found to forward pkg to, dropping...\n");
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+    // if pkg originates here, then fill ipv6 hdr
+    if (prep_hdr && !_safe_fill_ipv6_hdr(netif_out, pkt, prep_hdr)) {
+        return;
+    }
+
+    DEBUG("ipv6: Multicast Package prepared for %zu next hop(s).\n", num_candidates);
+    if (mc_res == 0) {
+        for (size_t i = 0; i < mc_routes.num_next_hops; i++) {
+            _forward_rpl_multicast_hop(pkt, prep_hdr, &mc_routes.next_hop_list[i], netif_out,
+                 prev_hop, netif_hdr_flags);
+        }
+    }
+
+    if (df_res == 0) {
+        _forward_rpl_multicast_hop(pkt, prep_hdr, &default_route.next_hop, netif_out, 
+            prev_hop, netif_hdr_flags);
+    }
+
+
+    // hold as many ref to pkt, but without the netif_hdr (need to built new ones for each target)
+    // for (number of next hops + 1 (default route)): 
+        // to get L2 adresses of candidates use gnrc_ipv6_nib_get_next_hop_l2addr
+        // if prev_hop adress is same as source L2 address, skip, release this one reference
+        // else built new netif_hdr for this next hops L2 address, and send to interface
+}
+
+
 static void _send_to_self(gnrc_pktsnip_t *pkt, bool prep_hdr,
                           gnrc_netif_t *netif)
 {
@@ -847,7 +1009,17 @@ static void _send(gnrc_pktsnip_t *pkt, bool prep_hdr)
     ipv6_hdr = pkt->data;
 
     if (ipv6_addr_is_multicast(&ipv6_hdr->dst)) {
-        _send_multicast(pkt, prep_hdr, netif, netif_hdr_flags);
+        if (ipv6_addr_is_link_local(&ipv6_hdr->dst)) {
+            DEBUG("ipv6: sending link local Multicast L2 multicastcasting\n");
+            _send_multicast(pkt, prep_hdr, netif, netif_hdr_flags);
+        } 
+
+#ifdef MODULE_GNRC_RPL
+        else {
+            DEBUG("ipv6: sending L3 Multicast package as origin. \n");
+            _forward_rpl_multicast(pkt, prep_hdr, NULL);
+        }
+#endif
     }
     else {
         gnrc_netif_t *tmp_netif = gnrc_netif_get_by_ipv6_addr(&ipv6_hdr->dst);
@@ -999,6 +1171,64 @@ static void _receive(gnrc_pktsnip_t *pkt)
               "consumed due to it\n");
         return;
     }
+
+#ifdef MODULE_GNRC_IPV6_ROUTER 
+#ifdef MODULE_GNRC_RPL
+    /* Mulitcast: possible local consumation AND forwarding to multiple next hops*/
+    if (ipv6_addr_is_multicast(&(hdr->dst)) && !ipv6_addr_is_link_local(&(hdr->dst))) {
+
+       
+        if (!_pkt_not_for_me(&netif, hdr)) {
+            gnrc_pktbuf_hold(pkt, 1);
+            gnrc_pktsnip_t *local_pkt = gnrc_ipv6_ext_process_all(pkt, &first_nh);
+            if (local_pkt != NULL) {
+                _demux(netif, local_pkt, first_nh);
+            }
+        }
+
+        if (netif_hdr != NULL && (--(hdr->hl) > 0)) {
+            ipv6_addr_t previous_hop_ipv6;
+
+            //*src_ipv6 = ipv6_addr_link_local_prefix;
+            //gnrc_ipv6_nib_nc_set_6ln();
+            /*
+            gnrc_netif_hdr_t *netif_hdr_data = netif_hdr->data;
+            size_t src_l2_len = netif_hdr_data->src_l2addr_len;
+            uint8_t *src_l2 =  gnrc_netif_hdr_get_src_addr(netif_hdr_data);
+            int src_addr = gnrc_ipv6_nib_nc_set_6ln(netif, src_l2, src_l2_len);
+            */
+            eui64_t previous_hop_iid;
+            gnrc_netif_hdr_ipv6_iid_from_src(netif, netif_hdr->data, &previous_hop_iid);
+            ipv6_addr_set_link_local_prefix(&previous_hop_ipv6);
+            memcpy(&previous_hop_ipv6.u8[8], &previous_hop_iid.uint8[0], sizeof(previous_hop_iid.uint8));
+
+            
+            DEBUG("ipv6: Multicast Package from LinkLocal: %s.\n", ipv6_addr_to_str(addr_str, &previous_hop_ipv6, sizeof(addr_str)));
+            
+            
+
+            /* remove L2 headers around IPV6 */
+            if (netif_hdr != NULL) {
+                gnrc_pktbuf_remove_snip(pkt, netif_hdr);
+            }
+            pkt = gnrc_pktbuf_reverse_snips(pkt);
+            if (pkt != NULL) {
+                DEBUG("ipv6: RPL Multicast forwarding \n");
+                _forward_rpl_multicast(pkt, false, //netif, 
+                                        &previous_hop_ipv6);
+            }
+            else {
+                DEBUG("ipv6: unable to reverse pkt from receive order to send "
+                      "order; dropping it\n");
+            }
+            return;
+        }
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+#endif
+#endif
+
     if (_pkt_not_for_me(&netif, hdr)) { /* if packet is not for me */
         DEBUG("ipv6: packet destination not this host\n");
 
