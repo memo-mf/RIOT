@@ -1061,7 +1061,6 @@ static gnrc_pktsnip_t *_dao_transit_build(gnrc_pktsnip_t *pkt, uint8_t lifetime,
 
 void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint8_t lifetime)
 {
-    DEBUG("RPL: reached  gnrc_rpl_send_DAO \n");
     gnrc_rpl_dodag_t *dodag;
 
     if (inst == NULL) {
@@ -1138,7 +1137,7 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint
         size_t count = (size_t) res / sizeof(ipv6_addr_t);
         for (size_t i = 0; i < count; i++) {
 
-            if (ipv6_addr_is_site_local(&mc_groups[i]) || ipv6_addr_is_global(&mc_groups[i])) {
+            if (!ipv6_addr_is_link_local(&mc_groups[i])) {
                 if ((pkt = _dao_transit_build(pkt, lifetime, false)) == NULL) {
                     DEBUG("RPL: Send DAO - no space left in packet buffer\n");
                     return;
