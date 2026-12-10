@@ -10,6 +10,7 @@
  * @author      Gunar Schorcht <gunar@schorcht.net>
  */
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -91,7 +92,7 @@ int main(void)
     }
     puts("------------------------------------------------------------------------");
 
-    printf("fill complete memory of %lu kByte, a . represents a 16 kByte block\n",
+    printf("fill complete memory of %" PRIu32 " kByte, a . represents a 16 kByte block\n",
            fmc_bank_config[FMC_BANK].size >> 10);
 
     data32 = (uint32_t *)(fmc_bank_config[FMC_BANK].address);

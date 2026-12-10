@@ -5,8 +5,6 @@
 This module contains code common to all cc26xx/cc13xx cpus
 supported by RIOT: @ref cpu_cc26x0_cc13x0, @ref cpu_cc26x2_cc13x2
 
-\section cc26xx_cc13xx_riot RIOT-OS on CC26xx/CC13xx boards
-
 # Overview
 
 The CC26xx/C13xx is a family of micro controllers fabricated by Texas Instruments
@@ -25,7 +23,7 @@ and improvements on various peripherals.
 @note The actual flash size is the flash size minus 88 bytes, these 88 bytes are
 reserved for the CCFG, see also [Flashing the CCFG](#cc26xx_cc13xx_ccfg).
 
-# Flashing the CCFG
+# Flashing the CCFG {#cc26xx_cc13xx_ccfg}
 
 @warning Setting an incorrect CCFG configuration may lock out yourself
 out of the device.
@@ -76,7 +74,7 @@ by navigating to the application directory and running:
 make flash BOARD=<CC26xx-or-CC13xx-based-board>
 ```
 
-@warning    A reliable and robust sequence to reset the CC26xx / CC13xx from
+@warning    A reliable and robust sequence to reset the CC26x0 / CC13x0 from
             upstream OpenOCD is not yet implemented. As a result, OpenOCD will
             halt the MCU for flashing without reset. This may result in IRQ
             handlers being already set up and responding to IRQs that trigger
@@ -85,6 +83,11 @@ make flash BOARD=<CC26xx-or-CC13xx-based-board>
 @note       By default the XDS110 debug adapter is used, which is the debugger
             TI integrates into is developments boards. This can be overwritten
             by setting `OPENOCD_DEBUG_ADAPTER` to a different debugger.
+
+@note       OpenOCD uses 4-pin JTAG, so on the LaunchPads the TDI and TDO
+            jumpers of the XDS110 header have to be in place. Without them it
+            fails with "JTAG scan chain interrogation failed: all zeroes",
+            while UniFlash may still work over 2-pin cJTAG.
 
 ### Using TI's OpenOCD Fork
 
@@ -124,7 +127,7 @@ XDS110 that TI's development boards use is not compatible, an external
 programmer has to be used. The upside is that flashing appears to be reliable
 with that.
 
-### Using Uniflash
+### Using Uniflash {#cc26xx_cc13xx_uniflash}
 
 The TI's Code Composer Studio provides the necessary tools to use the debug
 features of the XDS110; Uniflash provides flashing tools. Both programs can

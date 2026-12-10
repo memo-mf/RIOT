@@ -43,6 +43,7 @@ typedef uint32_t gpio_t;
 #include "gpio_conf.h"
 #include "clock_conf.h"
 #include "uart_conf.h"
+#include "timer_conf.h"
 #include "multicore.h"
 
 #if !(defined(RP2350_USE_ARM) || defined(RP2350_USE_RISCV))
@@ -56,6 +57,23 @@ typedef uint32_t gpio_t;
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @name    Power management configuration
+ *
+ * In SLEEP mode the processor enters deep sleep. If all processors are in
+ * deep sleep, only the clocks enabled in `CLOCKS->SLEEP_EN0` and
+ * `CLOCKS->SLEEP_EN1` keep running. All of them are enabled after reset, so
+ * that every peripheral keeps working and can wake up the processor.
+ *
+ * The DORMANT mode of the RP2350 is not supported yet, as RIOT does not have
+ * any wake-up sources for that yet (GPIO interrupt, AON timer).
+ * @{
+ */
+#define RP2350_PM_SLEEP     (0U)    /**< processor in deep sleep */
+#define RP2350_PM_IDLE      (1U)    /**< processor in sleep (wfi) */
+#define PM_NUM_MODES        (2U)    /**< number of usable low power modes */
+/** @} */
 
 /** GPIO Pin ID for oscillator debugging */
 #define OSC_DEBUG_PIN_ID 15u
@@ -122,6 +140,17 @@ static inline uint32_t* calculate_gpio_io_ctrl_register_addr(gpio_t pin) {
      * starting at the base address of IO_BANK0 */
     return (uint32_t*) (calculate_gpio_io_status_register_addr(pin) + 4);
 }
+
+/**
+ * @brief   Number of USB device endpoints per direction, including EP0
+ */
+#define USBDEV_NUM_ENDPOINTS    16
+
+/**
+ * @brief   USBDEV buffers have no alignment requirements, the driver copies
+ *          the data between the DPRAM and the buffers
+ */
+#define USBDEV_CPU_DMA_ALIGNMENT    (1)
 
 #ifdef __cplusplus
 }

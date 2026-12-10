@@ -12,6 +12,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <kernel_defines.h>
 
@@ -1895,6 +1896,22 @@ void _nbr_flush_pktqueue(_nib_onl_entry_t *node)
     while ((entry = _nbr_pop_pkt(node))) {
         gnrc_icmpv6_error_dst_unr_send(ICMPV6_ERROR_DST_UNR_ADDR, entry->pkt);
         gnrc_pktbuf_release_error(entry->pkt, EHOSTUNREACH);
+        entry->pkt = NULL;
+    }
+}
+
+void _nbr_send_pktqueue(_nib_onl_entry_t *node)
+{
+    gnrc_pktqueue_t *entry;
+
+    DEBUG("nib: Sending queued packets\n");
+    while ((entry = _nbr_pop_pkt(node))) {
+        if (!gnrc_netapi_dispatch_send(GNRC_NETTYPE_IPV6,
+                                       GNRC_NETREG_DEMUX_CTX_ALL,
+                                       entry->pkt)) {
+            DEBUG("nib: No receivers for packet\n");
+            gnrc_pktbuf_release_error(entry->pkt, EBADF);
+        }
         entry->pkt = NULL;
     }
 }

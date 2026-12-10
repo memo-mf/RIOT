@@ -258,9 +258,7 @@ get_supported_boards() {
         export BOARDS="${QUICKBUILD_BOARDS}"
     fi
 
-    # The `info-boards-supported` target supports multithreading, but
-    # using too many threads causes it to become flaky in CI.
-    local boards="$(make --no-print-directory -C$appdir -j2 info-boards-supported 2>/dev/null || echo broken)"
+    local boards="$(make --no-print-directory -C$appdir -j info-boards-supported 2>/dev/null || echo broken)"
 
     export BOARDS="${BOARDS_}"
 
@@ -488,7 +486,7 @@ run_test() {
     hook run_test_pre
 
     # do flashing and building of termdeps simultaneously
-    BOARD=$board TOOLCHAIN=${toolchain} make -C$appdir flash-only termdeps -j2
+    BOARD=$board TOOLCHAIN=${toolchain} make -C$appdir flash-only termdeps -j
     RES=$?
     if [ $RES -ne 0 ]; then
         error "- flashing failed!"
@@ -554,8 +552,13 @@ update_changed_modules() {
         # Although we can't skip builds, we might have gotten some insight about
         # which boards have to be built. Therefore we pass BOARDS_CHANGED
         # so it can be added to the boards list on quickbuilds.
-        if [ -n "$BOARDS_CHANGED" ]; then
+        # On non-quickbuilds (e.g. merge queue builds), BOARDS_CHANGED must be
+        # dropped, otherwise get_supported_boards() would restrict the full
+        # build to only the changed boards.
+        if [ ${QUICK_BUILD} -eq 1 ] && [ -n "$BOARDS_CHANGED" ]; then
             export BOARDS_CHANGED="$(basename_list $BOARDS_CHANGED)"
+        else
+            unset BOARDS_CHANGED
         fi
         return 0
     fi

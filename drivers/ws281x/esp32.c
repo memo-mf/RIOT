@@ -19,6 +19,7 @@
  */
 #include <assert.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -187,6 +188,10 @@ static size_t IRAM_ATTR ws2812_rmt_encoder_cb(const void *data, size_t data_size
     }
 
     if (data_pos == data_size) {
+        if (symbols_free == 0) {
+            /* no space left for the reset symbol, write it with next call */
+            return symbol_num;
+        }
         *symbols = WS2812_RMT_RST;
         symbol_num++;
         *done = true;

@@ -1,8 +1,5 @@
-# Copyright (C) 2019-20 Freie Universität Berlin
-#
-# This file is subject to the terms and conditions of the GNU Lesser
-# General Public License v2.1. See the file LICENSE in the top level
-# directory for more details.
+# SPDX-FileCopyrightText: 2019-2020 Freie Universität Berlin
+# SPDX-License-Identifier: LGPL-2.1-only
 
 """
 GNRC-related shell interactions
@@ -217,7 +214,7 @@ class GNRCIPv6NIBPrefixShowParser(ShellInteractionParser):
             r"(?P<prefix_len>\d+)\s+"
             r"dev\s+#(?P<iface>\d+)"
             r"(\s+expires (?P<valid_sec>\d+) sec)?"
-            r"(\s+deprecates (?P<pref_sec>\d+) sec)?$"
+            r"(\s+deprecates (?P<pref_sec>\d+) sec)?"
         )
 
     def parse(self, cmd_output):
@@ -542,7 +539,7 @@ class GNRCICMPv6Echo(ShellInteraction):
         )
 
         if hop_limit is not None:
-            cmd += " -h {hop_limit}".format(hop_limit=hop_limit)
+            cmd += " -t {hop_limit}".format(hop_limit=hop_limit)
 
         # wait a second longer than all pings
         cmd_timeout = ((timeout / 1000) * count) + 1

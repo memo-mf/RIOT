@@ -1,8 +1,5 @@
-# Copyright (C) 2020 HAW Hamburg
-#
-# This file is subject to the terms and conditions of the GNU Lesser
-# General Public License v2.1. See the file LICENSE in the top level
-# directory for more details.
+# SPDX-FileCopyrightText: 2020 HAW Hamburg
+# SPDX-License-Identifier: LGPL-2.1-only
 
 """
 CORD EP-related shell interactions
@@ -119,8 +116,8 @@ class CordEp(ShellInteraction):
     def cord_ep_register(self, uri, timeout=-1, async_=False):
         return self.cord_ep_cmd(self.REGISTER, (uri,), timeout, async_)
 
-    def cord_ep_discover(self, uri, timeout=-1, async_=False):
-        return self.cord_ep_cmd(self.DISCOVER, (uri,), timeout, async_)
+    def cord_ep_discover(self, server_addr, timeout=-1, async_=False):
+        return self.cord_ep_cmd(self.DISCOVER, (server_addr,), timeout, async_)
 
     def cord_ep_update(self, timeout=-1, async_=False):
         return self.cord_ep_cmd(self.UPDATE, None, timeout, async_)

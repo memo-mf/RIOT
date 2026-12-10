@@ -12,6 +12,10 @@
  */
 
 #include <errno.h>
+#include <inttypes.h>
+#include <stdint.h>
+
+#include "modules.h"
 #include "shell.h"
 #include "time_units.h"
 #include "fmt.h"
@@ -57,6 +61,55 @@ static void _add_and_remove_dummy_cb(void)
         goto fail;                                                  \
     }
 
+/* only the newlib and picolibc default syscalls implement gettimeofday()
+ * on top of walltime, native uses the host's libc */
+#if IS_USED(MODULE_NEWLIB_SYSCALLS_DEFAULT) || IS_USED(MODULE_PICOLIBC_SYSCALLS_DEFAULT)
+#  include <sys/time.h>
+#  include <time.h>
+
+/**
+ * @brief   Check that gettimeofday() and time() return the wall-clock time
+ *
+ * @note    For dates past 2038, this will fail on architectures that use
+ *          a 32 bit time_t.
+ *
+ * @param[in] expect    expected seconds since 01.01.1970
+ */
+static int _check_gettimeofday(int64_t expect)
+{
+    struct timeval tv;
+    if (gettimeofday(&tv, NULL) < 0) {
+        printf("gettimeofday() failed (errno %d)\n", errno);
+        return -1;
+    }
+
+    int64_t now = time(NULL);
+
+    /* walltime might have advanced by a second since it was set */
+    if (tv.tv_sec < expect || tv.tv_sec > expect + 1 || now < expect || now > expect + 1 ||
+        tv.tv_usec < 0 || tv.tv_usec >= (suseconds_t)US_PER_SEC) {
+        printf("expected ");
+        print_s64_dec(expect);
+        printf("s, got gettimeofday() = ");
+        print_s64_dec(tv.tv_sec);
+        printf("s ");
+        print_s64_dec(tv.tv_usec);
+        printf("us, time() = ");
+        print_s64_dec(now);
+        puts("s");
+        return -1;
+    }
+
+    return 0;
+}
+#else
+static int _check_gettimeofday(int64_t expect)
+{
+    (void)expect;
+    return 0;
+}
+#endif
+
 static void _unlock(void *ctx)
 {
     mutex_unlock(ctx);
@@ -68,7 +121,10 @@ static int _cmd_test(int argc, char **argv)
     (void)argv;
 
     struct tm now, expect;
+    uint16_t ms;
     int res;
+    uint32_t res32;
+    time_t res3264; /* time_t can be 32-bit or 64-bit */
 
     res = scn_time_tm_iso8601(&expect, "2020-01-01 12:34:56", ' ');
     TEST_RES(res, "parse time");
@@ -78,6 +134,9 @@ static int _cmd_test(int argc, char **argv)
     TEST_RES(res, "walltime_get()");
     res = rtc_tm_compare(&now, &expect);
     TEST_RES(res, "rtc_tm_compare()");
+    /* 2020-01-01 12:34:56 UTC */
+    res = _check_gettimeofday(1577882096LL);
+    TEST_RES(res, "_check_gettimeofday()");
 
     res = scn_time_tm_iso8601(&expect, "2046-01-01 12:34:56", ' ');
     TEST_RES(res, "parse time");
@@ -87,6 +146,46 @@ static int _cmd_test(int argc, char **argv)
     TEST_RES(res, "walltime_get()");
     res = rtc_tm_compare(&now, &expect);
     TEST_RES(res, "rtc_tm_compare()");
+    /* 2046-01-01 12:34:56 UTC */
+    res = _check_gettimeofday(2398422896LL);
+    TEST_RES(res, "_check_gettimeofday()");
+
+    ztimer_sleep(ZTIMER_MSEC, 1000);
+    res = walltime_set(&expect);
+    TEST_RES(res, "walltime_set()");
+    res32 = walltime_get_riot(&ms);
+    if (res32 == 0) {
+        printf("walltime_get_riot() failed (%"PRId16") on line %u\n",
+               (int16_t)ms, __LINE__);
+        goto fail;
+    }
+    if (res32 != rtc_mktime(&expect)) {
+        printf("walltime_get_riot() timestamp mismatch, got: %"PRIu32", expected: %"PRIu32"\n",
+               res32, rtc_mktime(&expect));
+        goto fail;
+    }
+
+    ztimer_sleep(ZTIMER_MSEC, 1000);
+    res = walltime_set(&expect);
+    TEST_RES(res, "walltime_set()");
+    res3264 = walltime_get_unix(&ms);
+    if (res3264 == 0) {
+        printf("walltime_get_unix() failed (%"PRId16") on line %u\n",
+               (int16_t)ms, __LINE__);
+        goto fail;
+    }
+    if (res3264 != mktime(&expect)) {
+        /* support for printing 64 bit integers is disabled by default */
+#if IS_USED(MODULE_PRINTF_LONG_LONG)
+        printf("walltime_get_unix() timestamp mismatch, got: %"PRIu64", expected: %"PRIu64"\n",
+               (uint64_t)res3264, (uint64_t)mktime(&expect));
+#else
+        printf("walltime_get_unix() timestamp mismatch, got: %"PRIu32", expected: %"PRIu32"\n",
+               (uint32_t)res3264, (uint32_t)mktime(&expect));
+        puts("(Timestamps capped to 32 bits, add USEMODULE+=printf_long_long).");
+#endif
+        goto fail;
+    }
 
     mutex_t lock = MUTEX_INIT_LOCKED;
     uint32_t now_ms = ztimer_now(ZTIMER_MSEC);

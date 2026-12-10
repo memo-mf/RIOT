@@ -17,6 +17,7 @@
 
 #include <assert.h>
 #include <ctype.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -203,9 +204,7 @@ static void _set_usage(char *cmd_name)
          "       * \"freq\" - sets the \"channel\" center frequency\n"
          "       * \"channel\" - sets the frequency channel\n"
          "       * \"chan\" - alias for \"channel\"\n"
-         "       * \"checksum\" - set checksumming on-off\n"
          "       * \"csma_retries\" - set max. number of channel access attempts\n"
-         "       * \"encrypt\" - set the encryption on-off\n"
          "       * \"hop_limit\" - set hop limit\n"
          "       * \"hl\" - alias for \"hop_limit\"\n"
          "       * \"key\" - set the encryption key in hexadecimal format\n"
@@ -213,13 +212,12 @@ static void _set_usage(char *cmd_name)
          "       * \"nid\" - sets the network identifier (or the PAN ID)\n"
          "       * \"pan\" - alias for \"nid\"\n"
          "       * \"pan_id\" - alias for \"nid\"\n"
-         "       * \"phy_busy\" - set busy mode on-off\n"
 #if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORA)
          "       * \"bw\" - alias for channel bandwidth\n"
          "       * \"sf\" - alias for spreading factor\n"
          "       * \"cr\" - alias for coding rate\n"
 #endif  /* MODULE_SHELL_CMD_GNRC_NETIF_LORA */
-#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN)
+#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN) || defined(TESTING_MOCK_SHELL_CMD_NETIF_LORA)
          "       * \"appkey\" - sets Application key\n"
          "       * \"appskey\" - sets Application session key\n"
 #if IS_USED(MODULE_GNRC_LORAWAN_1_1)
@@ -236,18 +234,18 @@ static void _set_usage(char *cmd_name)
          "       * \"dr\" - sets datarate\n"
          "       * \"rx2_dr\" - sets datarate of RX2 (lorawan)\n"
 #endif
-#ifdef MODULE_NETDEV_IEEE802154_MULTIMODE
+#ifdef MODULE_IEEE802154_MULTIMODE
          "       * \"phy_mode\" - select PHY mode\n"
 #endif
-#ifdef MODULE_NETDEV_IEEE802154_MR_OQPSK
+#ifdef MODULE_IEEE802154_PHY_MR_OQPSK
          "       * \"chip_rate\" - BPSK/QPSK chip rate in kChip/s\n"
          "       * \"rate_mode\" - BPSK/QPSK rate mode\n"
 #endif
-#ifdef MODULE_NETDEV_IEEE802154_MR_OFDM
+#ifdef MODULE_IEEE802154_PHY_MR_OFDM
          "       * \"option\" - OFDM option\n"
          "       * \"scheme\" - OFDM modulation & coding scheme\n"
 #endif
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
          "       * \"modulation_index\" - FSK modulation index\n"
          "       * \"modulation_order\" - FSK modulation order\n"
          "       * \"symbol_rate\" - FSK symbol rate\n"
@@ -380,10 +378,6 @@ static void _print_netopt(netopt_t opt)
         printf("CCA threshold [in dBm]");
         break;
 
-    case NETOPT_ENCRYPTION:
-        printf("encryption");
-        break;
-
     case NETOPT_ENCRYPTION_KEY:
         printf("encryption key");
         break;
@@ -401,21 +395,21 @@ static void _print_netopt(netopt_t opt)
         printf("coding rate");
         break;
 #endif /* MODULE_SHELL_CMD_GNRC_NETIF_LORA */
-#ifdef MODULE_NETDEV_IEEE802154_MULTIMODE
+#ifdef MODULE_IEEE802154_MULTIMODE
 
     case NETOPT_IEEE802154_PHY:
         printf("PHY mode");
         break;
 
-#endif /* MODULE_NETDEV_IEEE802154_MULTIMODE */
-#ifdef MODULE_NETDEV_IEEE802154_OQPSK
+#endif /* MODULE_IEEE802154_MULTIMODE */
+#ifdef MODULE_IEEE802154_PHY_OQPSK
 
     case NETOPT_OQPSK_RATE:
         printf("high rate");
         break;
 
-#endif /* MODULE_NETDEV_IEEE802154_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OQPSK
+#endif /* MODULE_IEEE802154_PHY_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OQPSK
 
     case NETOPT_MR_OQPSK_CHIPS:
         printf("chip rate");
@@ -425,8 +419,8 @@ static void _print_netopt(netopt_t opt)
         printf("rate mode");
         break;
 
-#endif /* MODULE_NETDEV_IEEE802154_MR_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OFDM
+#endif /* MODULE_IEEE802154_PHY_MR_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OFDM
 
     case NETOPT_MR_OFDM_OPTION:
         printf("OFDM option");
@@ -436,8 +430,8 @@ static void _print_netopt(netopt_t opt)
         printf("modulation/coding scheme");
         break;
 
-#endif /* MODULE_NETDEV_IEEE802154_MR_OFDM */
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#endif /* MODULE_IEEE802154_PHY_MR_OFDM */
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
 
     case NETOPT_MR_FSK_MODULATION_INDEX:
         printf("FSK modulation index");
@@ -459,15 +453,7 @@ static void _print_netopt(netopt_t opt)
         printf("Channel Spacing");
         break;
 
-#endif /* MODULE_NETDEV_IEEE802154_MR_FSK */
-
-    case NETOPT_CHECKSUM:
-        printf("checksum");
-        break;
-
-    case NETOPT_OTAA:
-        printf("otaa");
-        break;
+#endif /* MODULE_IEEE802154_PHY_MR_FSK */
 
     case NETOPT_LINK_CHECK:
         printf("link check");
@@ -528,7 +514,7 @@ static const char *_netopt_ieee802154_phy_str[] = {
 };
 #endif
 
-#ifdef MODULE_NETDEV_IEEE802154_MR_OFDM
+#ifdef MODULE_IEEE802154_PHY_MR_OFDM
 static const char *_netopt_ofdm_mcs_str[] = {
     [0] = "BPSK, rate 1/2, 4x frequency repetition",
     [1] = "BPSK, rate 1/2, 2x frequency repetition",
@@ -540,7 +526,7 @@ static const char *_netopt_ofdm_mcs_str[] = {
 };
 #endif
 
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
 static const char *_netopt_fec_str[] = {
     [IEEE802154_FEC_NONE] = "none",
     [IEEE802154_FEC_NRNSC] = "NRNSC",
@@ -693,7 +679,7 @@ static void _netif_list(netif_t *iface)
         printf(" PHY: %s ", _netopt_ieee802154_phy_str[u8]);
         switch (u8) {
 
-#ifdef MODULE_NETDEV_IEEE802154_OQPSK
+#ifdef MODULE_IEEE802154_PHY_OQPSK
         case IEEE802154_PHY_OQPSK:
             printf("\n          ");
             res = netif_get_opt(iface, NETOPT_OQPSK_RATE, 0, &u8, sizeof(u8));
@@ -703,8 +689,8 @@ static void _netif_list(netif_t *iface)
 
             break;
 
-#endif /* MODULE_NETDEV_IEEE802154_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OQPSK
+#endif /* MODULE_IEEE802154_PHY_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OQPSK
         case IEEE802154_PHY_MR_OQPSK:
             printf("\n          ");
             res = netif_get_opt(iface, NETOPT_MR_OQPSK_CHIPS, 0, &u16, sizeof(u16));
@@ -718,8 +704,8 @@ static void _netif_list(netif_t *iface)
 
             break;
 
-#endif /* MODULE_NETDEV_IEEE802154_MR_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OFDM
+#endif /* MODULE_IEEE802154_PHY_MR_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OFDM
         case IEEE802154_PHY_MR_OFDM:
             printf("\n          ");
             res = netif_get_opt(iface, NETOPT_MR_OFDM_OPTION, 0, &u8, sizeof(u8));
@@ -732,8 +718,8 @@ static void _netif_list(netif_t *iface)
             }
 
             break;
-#endif /* MODULE_NETDEV_IEEE802154_MR_OFDM */
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#endif /* MODULE_IEEE802154_PHY_MR_OFDM */
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
         case IEEE802154_PHY_MR_FSK:
             printf("\n          ");
             res = netif_get_opt(iface, NETOPT_MR_FSK_MODULATION_INDEX, 0, &u8, sizeof(u8));
@@ -765,7 +751,7 @@ static void _netif_list(netif_t *iface)
             }
 
             break;
-#endif /* MODULE_NETDEV_IEEE802154_MR_FSK */
+#endif /* MODULE_IEEE802154_PHY_MR_FSK */
         }
     }
 #endif /* MODULE_NETDEV_IEEE802154 */
@@ -812,7 +798,7 @@ static void _netif_list(netif_t *iface)
         }
         line_thresh++;
     }
-#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN)
+#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN) || defined(TESTING_MOCK_SHELL_CMD_NETIF_LORA)
     res = netif_get_opt(iface, NETOPT_DEMOD_MARGIN, 0, &u8, sizeof(u8));
     if (res >= 0) {
         printf(" Demod margin.: %u ", (unsigned)u8);
@@ -1068,7 +1054,7 @@ static int _netif_set_coding_rate(netif_t *iface, char *value)
 }
 #endif  /* MODULE_SHELL_CMD_GNRC_NETIF_LORA */
 
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
 static int _netif_set_fsk_fec(netif_t *iface, char *value)
 {
     /* ignore case */
@@ -1121,9 +1107,9 @@ static int _netif_set_fsk_modulation_index(netif_t *iface, char *value)
 
     return 0;
 }
-#endif /* MODULE_NETDEV_IEEE802154_MR_FSK */
+#endif /* MODULE_IEEE802154_PHY_MR_FSK */
 
-#ifdef MODULE_NETDEV_IEEE802154_MULTIMODE
+#ifdef MODULE_IEEE802154_MULTIMODE
 static int _netif_set_ieee802154_phy_mode(netif_t *iface, char *value)
 {
     /* ignore case */
@@ -1151,7 +1137,7 @@ static int _netif_set_ieee802154_phy_mode(netif_t *iface, char *value)
     puts("]");
     return 1;
 }
-#endif /* MODULE_NETDEV_IEEE802154_MULTIMODE */
+#endif /* MODULE_IEEE802154_MULTIMODE */
 
 static int _netif_set_u16(netif_t *iface, netopt_t opt, uint16_t context,
                           char *u16_str)
@@ -1258,7 +1244,7 @@ static int _netif_set_flag(netif_t *iface, netopt_t opt, netopt_enable_t set)
     return 0;
 }
 
-#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN)
+#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN) || defined(TESTING_MOCK_SHELL_CMD_NETIF_LORA)
 static int _netif_set_lw_key(netif_t *iface, netopt_t opt, char *key_str)
 {
     /* This is the longest key */
@@ -1357,7 +1343,7 @@ static int _netif_set_state(netif_t *iface, char *state_str)
         state = NETOPT_STATE_STANDBY;
     }
     else {
-        printf("usage: ifconfig <if_id> set state [off|sleep|idle|rx|tx|reset|standby]\n");
+        printf("usage: ifconfig <if_id> set state {off|sleep|idle|rx|tx|reset|standby}\n");
         return 1;
     }
     if (netif_set_opt(iface, NETOPT_STATE, 0,
@@ -1372,22 +1358,6 @@ static int _netif_set_state(netif_t *iface, char *state_str)
     return 0;
 }
 
-static int _hex_to_int(char c)
-{
-    if ('0' <= c && c <= '9') {
-        return c - '0';
-    }
-    else if ('a' <= c && c <= 'f') {
-        return c - 'a';
-    }
-    else if ('A' <= c && c <= 'F') {
-        return c - 'A';
-    }
-    else {
-        return -1;
-    }
-}
-
 static int _netif_set_encrypt_key(netif_t *iface, netopt_t opt, char *key_str)
 {
     size_t str_len = strlen(key_str);
@@ -1395,38 +1365,30 @@ static int _netif_set_encrypt_key(netif_t *iface, netopt_t opt, char *key_str)
     uint8_t key[key_len];
 
     if (str_len == 14U) {
-        printf("\nNotice: setting 56 bit key.");
+        printf("\nNotice: setting 56 bit key. ");
     }
     else if (str_len == 16U) {
-        printf("\nNotice: setting 64 bit key.");
+        printf("\nNotice: setting 64 bit key. ");
     }
     else if (str_len == 32U) {
-        printf("\nNotice: setting 128 bit key.");
+        printf("\nNotice: setting 128 bit key. ");
     }
     else if (str_len == 48U) {
-        printf("\nNotice: setting 192 bit key.");
+        printf("\nNotice: setting 192 bit key. ");
     }
     else if (str_len == 64U) {
-        printf("\nNotice: setting 256 bit key.");
+        printf("\nNotice: setting 256 bit key. ");
     }
     else if (str_len == 128U) {
-        printf("\nNotice: setting 512 bit key.");
+        printf("\nNotice: setting 512 bit key. ");
     }
     else {
         printf("error: invalid key size.\n");
         return 1;
     }
-    /* Convert any char from ASCII table in hex format */
-    for (size_t i = 0; i < str_len; i += 2) {
-        int i1 = _hex_to_int(key_str[i]);
-        int i2 = _hex_to_int(key_str[i + 1]);
-
-        if (i1 == -1 || i2 == -1) {
-            printf("error: unable to parse key\n");
-            return 1;
-        }
-
-        key[i / 2] = (uint8_t)((i1 << 4) + i2);
+    if (scn_buf_hex(key, key_len, key_str, str_len) < 0) {
+        printf("error: unable to parse key\n");
+        return 1;
     }
 
     if (netif_set_opt(iface, opt, 0, key, key_len) < 0) {
@@ -1521,7 +1483,7 @@ static int _netif_set(char *cmd_name, netif_t *iface, char *key, char *value)
         return _netif_set_coding_rate(iface, value);
     }
 #endif  /* MODULE_SHELL_CMD_GNRC_NETIF_LORA */
-#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN)
+#if IS_USED(MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN) || defined(TESTING_MOCK_SHELL_CMD_NETIF_LORA)
 #if IS_USED(MODULE_GNRC_LORAWAN_1_1)
     else if (strcmp("joineui", key) == 0) {
         return _netif_set_lw_key(iface, NETOPT_LORAWAN_JOINEUI, value);
@@ -1563,33 +1525,33 @@ static int _netif_set(char *cmd_name, netif_t *iface, char *key, char *value)
         return _netif_set_u8(iface, NETOPT_LORAWAN_RX2_DR, 0, value);
     }
 #endif /* MODULE_SHELL_CMD_GNRC_NETIF_LORAWAN */
-#ifdef MODULE_NETDEV_IEEE802154_MULTIMODE
+#ifdef MODULE_IEEE802154_MULTIMODE
     else if ((strcmp("phy_mode", key) == 0) || (strcmp("phy", key) == 0)) {
         return _netif_set_ieee802154_phy_mode(iface, value);
     }
-#endif /* MODULE_NETDEV_IEEE802154_MULTIMODE */
-#ifdef MODULE_NETDEV_IEEE802154_OQPSK
+#endif /* MODULE_IEEE802154_MULTIMODE */
+#ifdef MODULE_IEEE802154_PHY_OQPSK
     else if (strcmp("high_rate", key) == 0) {
         return _netif_set_u8(iface, NETOPT_OQPSK_RATE, 0, value);
     }
-#endif /* MODULE_NETDEV_IEEE802154_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OQPSK
+#endif /* MODULE_IEEE802154_PHY_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OQPSK
     else if ((strcmp("chip_rate", key) == 0) || (strcmp("chips", key) == 0)) {
         return _netif_set_u16(iface, NETOPT_MR_OQPSK_CHIPS, 0, value);
     }
     else if (strcmp("rate_mode", key) == 0) {
         return _netif_set_u8(iface, NETOPT_MR_OQPSK_RATE, 0, value);
     }
-#endif /* MODULE_NETDEV_IEEE802154_MR_OQPSK */
-#ifdef MODULE_NETDEV_IEEE802154_MR_OFDM
+#endif /* MODULE_IEEE802154_PHY_MR_OQPSK */
+#ifdef MODULE_IEEE802154_PHY_MR_OFDM
     else if ((strcmp("option", key) == 0) || (strcmp("opt", key) == 0)) {
         return _netif_set_u8(iface, NETOPT_MR_OFDM_OPTION, 0, value);
     }
     else if ((strcmp("scheme", key) == 0) || (strcmp("mcs", key) == 0)) {
         return _netif_set_u8(iface, NETOPT_MR_OFDM_MCS, 0, value);
     }
-#endif /* MODULE_NETDEV_IEEE802154_MR_OFDM */
-#ifdef MODULE_NETDEV_IEEE802154_MR_FSK
+#endif /* MODULE_IEEE802154_PHY_MR_OFDM */
+#ifdef MODULE_IEEE802154_PHY_MR_FSK
     else if ((strcmp("modulation_index", key) == 0) || (strcmp("midx", key) == 0)) {
         return _netif_set_fsk_modulation_index(iface, value);
     }
@@ -1605,7 +1567,7 @@ static int _netif_set(char *cmd_name, netif_t *iface, char *key, char *value)
     else if ((strcmp("channel_spacing", key) == 0) || (strcmp("bw", key) == 0)) {
         return _netif_set_u16(iface, NETOPT_CHANNEL_SPACING, 0, value);
     }
-#endif /* MODULE_NETDEV_IEEE802154_MR_FSK */
+#endif /* MODULE_IEEE802154_PHY_MR_FSK */
     else if ((strcmp("channel", key) == 0) || (strcmp("chan", key) == 0)) {
         return _netif_set_u16(iface, NETOPT_CHANNEL, 0, value);
     }

@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "bitarithm.h"
 #include "byteorder.h"
 #include "modules.h"
 #include "net/eui64.h"
@@ -148,7 +149,7 @@ extern "C" {
  */
 #define IEEE802154_PHY_MR_FSK_2FSK_CODED_SFD_0      (0x6F4E)
 #define IEEE802154_PHY_MR_FSK_2FSK_CODED_SFD_1      (0x632D)
-#define IEEE802154_PHY_MR_FSK_2FSK_UNCODED_SFD_0    (0x90E4)
+#define IEEE802154_PHY_MR_FSK_2FSK_UNCODED_SFD_0    (0x904E)
 #define IEEE802154_PHY_MR_FSK_2FSK_UNCODED_SFD_1    (0x7A0E)
 /** @} */
 
@@ -233,6 +234,39 @@ typedef enum {
 } ieee802154_mr_oqpsk_chips_t;
 
 /**
+ * @brief   802.15.4 SUN PHY frequency bands as bitmap
+ *          of IEEE Std 802.15.4-2024, Tables 10-73 and 10-74
+ */
+typedef enum {
+    IEEE802154_SUN_PHY_FREQ_169_MHZ   = BIT0,  /**< 169.400-169.475 */
+    IEEE802154_SUN_PHY_FREQ_450_MHZ   = BIT1,  /**< 450-470 */
+    IEEE802154_SUN_PHY_FREQ_470_MHZ   = BIT2,  /**< 470-510 (China) */
+    IEEE802154_SUN_PHY_FREQ_780_MHZ   = BIT3,  /**< 779-787 */
+    IEEE802154_SUN_PHY_FREQ_863_MHZ   = BIT4,  /**< 863-870 (Europe) */
+    IEEE802154_SUN_PHY_FREQ_896_MHZ   = BIT5,  /**< 896-901 */
+    IEEE802154_SUN_PHY_FREQ_901_MHZ   = BIT6,  /**< 901-902 */
+    IEEE802154_SUN_PHY_FREQ_915_MHZ   = BIT7,  /**< 902-928 (North America) */
+    IEEE802154_SUN_PHY_FREQ_917_MHZ   = BIT8,  /**< 917-923.5 */
+    IEEE802154_SUN_PHY_FREQ_920_MHZ   = BIT9,  /**< 920-928 (Japan) */
+    IEEE802154_SUN_PHY_FREQ_928_MHZ   = BIT10, /**< 928-960, non-contiguous */
+    IEEE802154_SUN_PHY_FREQ_RESERVED  = BIT11, /**< duplicate of 920 */
+    IEEE802154_SUN_PHY_FREQ_1427_MHZ  = BIT12, /**< 1427-1518, non-contiguous */
+    IEEE802154_SUN_PHY_FREQ_2450_MHZ  = BIT13, /**< 2400-2483.5 */
+    IEEE802154_SUN_PHY_FREQ_866_MHZ   = BIT14, /**< 865-868 (India) */
+    IEEE802154_SUN_PHY_FREQ_870_MHZ   = BIT15, /**< 870-876 (Europe) */
+    IEEE802154_SUN_PHY_FREQ_915_A_MHZ = BIT16, /**< 902-928, alternate (North America and Mexico) */
+    IEEE802154_SUN_PHY_FREQ_915_B_MHZ = BIT17, /**< 902-907.5 and 915-928 (Brazil) */
+    IEEE802154_SUN_PHY_FREQ_915_C_MHZ = BIT18, /**< 915-928 (Australia and New Zealand) */
+    IEEE802154_SUN_PHY_FREQ_915_D_MHZ = BIT19, /**< 915-921 (Europe) */
+    IEEE802154_SUN_PHY_FREQ_915_E_MHZ = BIT20, /**< 915-918 (Philippines) */
+    IEEE802154_SUN_PHY_FREQ_919_MHZ   = BIT21, /**< 919-923 (Malaysia) */
+    IEEE802154_SUN_PHY_FREQ_920_A_MHZ = BIT22, /**< 920.5-924.5 (China) */
+    IEEE802154_SUN_PHY_FREQ_920_B_MHZ = BIT23, /**< 920-925 (Hong Kong, Singapore,
+                                                    Thailand and Vietnam) */
+    IEEE802154_SUN_PHY_FREQ_867_MHZ   = BIT24, /**< 866-869 (Singapore) */
+} ieee802154_sun_phy_freq_t;
+
+/**
  * @brief Get the minimum preamble length for a given symbol rate
  *
  * From IEEE 802.15.4g Table 6-64
@@ -256,6 +290,33 @@ static inline uint8_t ieee802154_mr_fsk_plen(ieee802154_mr_fsk_srate_t srate)
     }
 
     return 0;
+}
+
+/**
+ * @brief   Get the maximum frame length of a PHY (phyMaxPacketSize)
+ *
+ * From IEEE Std 802.15.4-2024, Table 12-2: 2047 bytes for the SUN PHYs
+ * (MR-O-QPSK, MR-OFDM, MR-FSK), 127 for the others. The SUN PHYs only count
+ * when one of the ieee802154_phy_mr_* modules is used.
+ *
+ * @param[in] phy_mode  PHY mode
+ * @return    maximum PSDU length in bytes
+ */
+static inline unsigned ieee802154_frame_len_max(ieee802154_phy_mode_t phy_mode)
+{
+    switch (phy_mode) {
+    case IEEE802154_PHY_MR_OQPSK:
+    case IEEE802154_PHY_MR_OFDM:
+    case IEEE802154_PHY_MR_FSK:
+        if (IS_USED(MODULE_IEEE802154_PHY_MR_OQPSK) ||
+            IS_USED(MODULE_IEEE802154_PHY_MR_OFDM) ||
+            IS_USED(MODULE_IEEE802154_PHY_MR_FSK)) {
+            return IEEE802154G_FRAME_LEN_MAX;
+        }
+        /* fall-through */
+    default:
+        return IEEE802154_FRAME_LEN_MAX;
+    }
 }
 
 /**
