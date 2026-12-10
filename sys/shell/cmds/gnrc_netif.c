@@ -1731,6 +1731,12 @@ static int _netif_add(char *cmd_name, netif_t *iface, int argc, char **argv)
             printf("error: unable to join IPv6 multicast group\n");
             return 1;
         }
+#ifdef MODULE_GNRC_RPL
+        if (!ipv6_addr_is_link_local(&addr)) {
+            /* TODO_MC: send dao right now, don't wait for timer or reset timer somethin like this */
+        }
+        
+#endif
     }
     else {
         if (type == _ANYCAST) {
@@ -1776,6 +1782,13 @@ static int _netif_del(netif_t *iface, char *addr_str)
             printf("error: unable to leave IPv6 multicast group\n");
             return 1;
         }
+#ifdef MODULE_GNRC_RPL
+        if (!ipv6_addr_is_link_local(&addr)) {
+            /* TODO_MC: send dao right now, advertising loss of reachability of 
+                        this multicast group */
+        }
+        
+#endif
     }
     else {
         if (netif_set_opt(iface, NETOPT_IPV6_ADDR_REMOVE, 0, &addr,
