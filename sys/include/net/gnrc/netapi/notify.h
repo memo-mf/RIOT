@@ -51,6 +51,9 @@ typedef enum {
     NETAPI_NOTIFY_L2_NEIGH_DISCONNECTED,    /**< Connection closed on layer 2. */
     NETAPI_NOTIFY_L3_DISCOVERED,            /**< Discovered node on the network layer. */
     NETAPI_NOTIFY_L3_UNREACHABLE,           /**< Node became unreachable on the network layer. */
+
+    NETAPI_NOTIFY_GROUP_JOINED,             /**< Multicast Group joined locally */
+    NETAPI_NOTIFY_GROUP_LEFT,               /**< Multicast group left locally. */
 } netapi_notify_t;
 
 /**
@@ -72,6 +75,15 @@ typedef struct {
     uint8_t l2addr_len;                         /**< length of L2 address in byte */
     kernel_pid_t if_pid;                        /**< PID of network interface */
 } netapi_notify_l2_connection_t;
+
+/**
+ * @brief   local address add or remove event data associated with 
+ *          @ref NETAPI_NOTIFY_ADDRESS_ADDED or @ref NETAPI_NOTIFY_ADDRESS_REMOVED events.
+ */
+typedef struct {
+    ipv6_addr_t addr;                       /**< IPV6 addr added or removed from interface*/
+    kernel_pid_t if_pid;                    /**< PID of network interface */
+} netapi_notify_addr_change_t;
 
 /**
  * @brief   Acknowledge that a notify event was received and its data read.

@@ -1744,13 +1744,6 @@ static int _netif_del(netif_t *iface, char *addr_str)
             printf("error: unable to leave IPv6 multicast group\n");
             return 1;
         }
-#ifdef MODULE_GNRC_RPL
-        if (!ipv6_addr_is_link_local(&addr)) {
-            /* TODO_MC: send dao right now, advertising loss of reachability of 
-                        this multicast group */
-        }
-        
-#endif
     }
     else {
         if (netif_set_opt(iface, NETOPT_IPV6_ADDR_REMOVE, 0, &addr,
@@ -1760,7 +1753,7 @@ static int _netif_del(netif_t *iface, char *addr_str)
         }
     }
 
-    printf("success: removed %s to interface ", addr_str);
+    printf("success: removed %s from interface ", addr_str);
     _print_iface_name(iface);
     printf("\n");
 

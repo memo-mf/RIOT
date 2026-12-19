@@ -61,6 +61,7 @@ static msg_t _msg_q[GNRC_RPL_MSG_QUEUE_SIZE];
 static gnrc_netreg_entry_t _me_icmpv6_reg;
 #ifdef MODULE_GNRC_NETAPI_NOTIFY
 static gnrc_netreg_entry_t _me_routing_reg;
+static gnrc_netreg_entry_t _me_local_addr_reg;
 #endif /* MODULE_GNRC_NETAPI_NOTIFY*/
 
 static mutex_t _inst_id_mutex = MUTEX_INIT;
@@ -114,6 +115,11 @@ kernel_pid_t gnrc_rpl_init(kernel_pid_t if_pid)
         _me_routing_reg.demux_ctx = GNRC_NETREG_DEMUX_CTX_ALL;
         _me_routing_reg.target.pid = gnrc_rpl_pid;
         gnrc_netreg_register(GNRC_NETTYPE_L3_ROUTING, &_me_routing_reg);
+
+        /* Register interest in changes to local IP addresses */
+        _me_local_addr_reg.demux_ctx = GNRC_NETREG_DEMUX_CTX_ALL;
+        _me_local_addr_reg.target.pid = gnrc_rpl_pid;
+        gnrc_netreg_register(GNRC_NETTYPE_MULTICAST_GROUP_CHANGE, &_me_local_addr_reg);
 #endif /* MODULE_GNRC_NETAPI_NOTIFY*/
 
         gnrc_rpl_of_manager_init();
@@ -291,6 +297,57 @@ static inline void _handle_unreachable_neighbor(ipv6_addr_t *addr)
 }
 
 /**
+ * @brief   Handles the event that a multicast group was joined
+ *
+ * @param[in] addr   The multicast group address that was joined.
+ * @param[in] if_pid The pid of the interface the adddress was added to.
+ */
+static inline void _handle_mc_group_joined(ipv6_addr_t *addr, kernel_pid_t if_pid)
+{
+    if (!ipv6_addr_is_link_local(addr)) {
+        for (size_t i = 0; i < GNRC_RPL_INSTANCES_NUMOF; i++) {
+            gnrc_rpl_instance_t *inst = &gnrc_rpl_instances[i];
+            if (inst->state == 0) {
+                continue;
+            }
+
+            gnrc_rpl_dodag_t *dodag = &(inst->dodag);
+            if (!(dodag->iface == if_pid)) {
+                continue;
+            }
+            _dao_handle_send(dodag);
+            DEBUG("RPL: Local address added, DAO send to advertise this.\n");         
+        }
+    }
+}
+
+/**
+ * @brief   Handles the event that a multicast group was left
+ *
+ * @param[in] addr   The multicast group address that was left.
+ * @param[in] if_pid The pid of the interface the adddress was removed from.
+ */
+static inline void _handle_mc_group_left(ipv6_addr_t *addr, kernel_pid_t if_pid)
+{
+    if (!ipv6_addr_is_link_local(addr)) {
+        for (size_t i = 0; i < GNRC_RPL_INSTANCES_NUMOF; i++) {
+            gnrc_rpl_instance_t *inst = &gnrc_rpl_instances[i];
+            if (inst->state == 0) {
+                continue;
+            }
+
+            gnrc_rpl_dodag_t *dodag = &(inst->dodag);
+            if (!(dodag->iface == if_pid)) {
+                continue;
+            }
+            gnrc_rpl_send_DAO_No_Path(inst, NULL, addr);      
+        }
+        DEBUG("RPL: Local address was removed from netif %i.\n", if_pid);
+        
+    }
+}
+
+/**
  * @brief   Handles a netapi event notification.
  *
  * @param[in] notify    The type of notification.
@@ -301,26 +358,53 @@ static inline void _netapi_notify_event(gnrc_netapi_notify_t *notify)
         return;
     }
 
-    ipv6_addr_t neigh_addr;
     netapi_notify_t type = notify->event;
 
-    int res = gnrc_netapi_notify_copy_event_data(notify, sizeof(ipv6_addr_t), &neigh_addr);
+    if (type == NETAPI_NOTIFY_L3_DISCOVERED || type == NETAPI_NOTIFY_L3_UNREACHABLE) {
+        ipv6_addr_t neigh_addr;
+        int res = gnrc_netapi_notify_copy_event_data(notify, sizeof(ipv6_addr_t), &neigh_addr);
 
-    if (res != sizeof(ipv6_addr_t)) {
-        DEBUG("RPL: Received invalid data for netapi notify event.\n");
-        return;
-    }
+        if (res != sizeof(ipv6_addr_t)) {
+            DEBUG("RPL: Received invalid data for netapi notify event.\n");
+            return;
+        }
 
-    switch (type) {
-    case NETAPI_NOTIFY_L3_DISCOVERED:
-        _handle_discovered_neighbor(&neigh_addr);
-        break;
-    case NETAPI_NOTIFY_L3_UNREACHABLE:
-        _handle_unreachable_neighbor(&neigh_addr);
-        break;
-    default:
-        break;
+        switch (type) {
+        case NETAPI_NOTIFY_L3_DISCOVERED:
+            _handle_discovered_neighbor(&neigh_addr);
+            break;
+        case NETAPI_NOTIFY_L3_UNREACHABLE:
+            _handle_unreachable_neighbor(&neigh_addr);
+            break;
+        default:
+            break;
+        }
     }
+    if (type == NETAPI_NOTIFY_GROUP_JOINED|| type == NETAPI_NOTIFY_GROUP_LEFT) {
+        netapi_notify_addr_change_t addr_c;
+        int res = gnrc_netapi_notify_copy_event_data(notify, sizeof(netapi_notify_addr_change_t), &addr_c);
+
+        if (res != sizeof(netapi_notify_addr_change_t)) {
+            DEBUG("RPL: Received invalid data for netapi notify event.\n");
+            return;
+        }
+
+
+        switch (type)
+        {
+        case NETAPI_NOTIFY_GROUP_JOINED:
+            _handle_mc_group_joined(&addr_c.addr, addr_c.if_pid);
+            break;
+        case NETAPI_NOTIFY_GROUP_LEFT:
+            _handle_mc_group_left(&addr_c.addr, addr_c.if_pid);
+            break;
+        default:
+            break;
+        }
+    }
+    
+
+    
 }
 
 /**

@@ -44,6 +44,16 @@ int _copy_l3_address(gnrc_netapi_notify_t *notify, ipv6_addr_t *addr)
     return sizeof(ipv6_addr_t);
 }
 
+int _copy_mc_group_change(gnrc_netapi_notify_t *notify, netapi_notify_addr_change_t *data) 
+{
+    assert(notify->_data_len == sizeof(netapi_notify_addr_change_t));
+    netapi_notify_addr_change_t *recv_data = notify->_data;
+    memcpy(&(data->addr), &(recv_data->addr), sizeof(ipv6_addr_t));
+    data->if_pid = recv_data->if_pid;
+
+    return(sizeof(netapi_notify_addr_change_t));
+}
+
 int gnrc_netapi_notify_copy_event_data(gnrc_netapi_notify_t *notify, uint8_t data_len, void *data)
 {
     int res;
@@ -64,6 +74,14 @@ int gnrc_netapi_notify_copy_event_data(gnrc_netapi_notify_t *notify, uint8_t dat
             break;
         }
         res = _copy_l3_address(notify, data);
+        break;
+    case NETAPI_NOTIFY_GROUP_JOINED:
+    case NETAPI_NOTIFY_GROUP_LEFT:
+        if (data_len != sizeof(netapi_notify_addr_change_t)) {
+            res = -EINVAL;
+            break;
+        }
+        res = _copy_mc_group_change(notify, data);
         break;
     default:
         res = -EINVAL;

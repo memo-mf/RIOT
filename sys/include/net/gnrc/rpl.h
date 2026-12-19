@@ -704,9 +704,9 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *instance, ipv6_addr_t *destination, 
  *
  * @param[in] instance          Pointer to the instance.
  * @param[in] destination       IPv6 address of the destination.
- * @param[in] target            Target that is not reachable any more.
+ * @param[in] nopath            Destination address that is not reachable any more via this node.
  */
-void gnrc_rpl_send_DAO_No_Path(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, ipv6_addr_t *target); // TODO_MC:
+void gnrc_rpl_send_DAO_No_Path(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, ipv6_addr_t *nopath);
 
 /**
  * @brief   Send a DAO-ACK of the @p instance to the @p destination.

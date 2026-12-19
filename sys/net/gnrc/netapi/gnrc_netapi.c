@@ -173,9 +173,18 @@ int gnrc_netapi_notify(gnrc_nettype_t type, uint32_t demux_ctx, netapi_notify_t 
     /* Look up the registered threads for this message type. */
     gnrc_netreg_entry_t *sendto = gnrc_netreg_lookup(type, demux_ctx);
 
+    /* Get this threads pid, to compare to targets*/
+    kernel_pid_t me = thread_getpid();
+
     /* Dispatch to all registered threads. */
     while (sendto) {
-        int status = _dispatch_single(sendto, GNRC_NETAPI_MSG_TYPE_NOTIFY, &notify);
+        int status = -EDEADLK;
+        if (me == sendto->target.pid) {
+            LOG_WARNING("gnrc_netapi: dropped netapi_notify notification to avoid dead lock (target pid same as notifying pid)");
+        } else {
+            status = _dispatch_single(sendto, GNRC_NETAPI_MSG_TYPE_NOTIFY, &notify);
+        }
+
         if (status < 0) {
             numof--;
             /* Decrease semaphore counter manually when sending failed. */

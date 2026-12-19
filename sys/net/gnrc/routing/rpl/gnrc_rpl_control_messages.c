@@ -1119,8 +1119,9 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint
             DEBUG("RPL: Send DAO - no space left in packet buffer\n");
             return;
         }
-        if (ipv6_addr_is_global(&fte.dst) &&
-            !ipv6_addr_is_unspecified(&fte.next_hop)) {
+        if ((ipv6_addr_is_global(&fte.dst) || 
+            (ipv6_addr_is_multicast(&fte.dst) && !ipv6_addr_is_link_local(&fte.dst)))
+            && !ipv6_addr_is_unspecified(&fte.next_hop)) {
             DEBUG("RPL: Send DAO - building target %s/%d\n",
                   _ip_addr_str(&fte.dst), fte.dst_len);
 
@@ -1147,10 +1148,7 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint
                     return;
                 }
             }
-            
-
         }
-        
     }
     
 
@@ -1210,6 +1208,92 @@ void gnrc_rpl_send_DAO(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint
     gnrc_rpl_send(pkt, dodag->iface, NULL, destination, &dodag->dodag_id);
 
     dodag->dao_seq = GNRC_RPL_COUNTER_INCREMENT(dodag->dao_seq);
+}
+
+void gnrc_rpl_send_DAO_No_Path(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, ipv6_addr_t *nopath) {
+    // TODO_MC: make helper fucntion to built DAO for genreal advertisment and NO PATH case, so less copied code
+    gnrc_rpl_dodag_t *dodag;
+    DEBUG("RPL: Sending NO PATH DAO for %s\n", _ip_addr_str(nopath));
+
+    if (inst == NULL) {
+        DEBUG("RPL: Error - trying to send DAO without being part of a dodag.\n");
+        return;
+    }
+
+    dodag = &inst->dodag;
+
+    if (dodag->node_status == GNRC_RPL_ROOT_NODE) {
+        return;
+    }
+
+    if (destination == NULL) {
+        if (dodag->parents == NULL) {
+            DEBUG("RPL: dodag has no preferred parent\n");
+            return;
+        }
+        destination = &(dodag->parents->addr);
+    }
+
+    gnrc_pktsnip_t *pkt = NULL, *tmp = NULL;
+    gnrc_rpl_dao_t *dao;
+    gnrc_netif_t *netif = gnrc_netif_get_by_prefix(&dodag->dodag_id);
+
+    if (netif == NULL) {
+        DEBUG("RPL: no address configured\n");
+        return;
+    }
+
+    if ((pkt = _dao_transit_build(pkt, (uint8_t) 0, false)) == NULL) {
+        DEBUG("\n");
+        return;
+    }
+    if ((pkt = _dao_target_build(pkt, nopath, IPV6_ADDR_BIT_LEN)) == NULL) {
+        DEBUG("\n");
+        return;
+    }
+
+    bool local_instance = (inst->id & GNRC_RPL_INSTANCE_ID_MSB) ? true : false;
+
+    if (local_instance) {
+        if ((tmp = gnrc_pktbuf_add(pkt, &dodag->dodag_id, sizeof(ipv6_addr_t),
+                                   GNRC_NETTYPE_UNDEF)) == NULL) {
+            DEBUG("RPL: Send DAO - no space left in packet buffer\n");
+            gnrc_pktbuf_release(pkt);
+            return;
+        }
+        pkt = tmp;
+    }
+
+    if ((tmp = gnrc_pktbuf_add(pkt, NULL, sizeof(gnrc_rpl_dao_t), GNRC_NETTYPE_UNDEF)) == NULL) {
+        DEBUG("RPL: Send DAO - no space left in packet buffer\n");
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+    pkt = tmp;
+
+    dao = pkt->data;
+    dao->instance_id = inst->id;
+    if (local_instance) {
+        /* set the D flag to indicate that a DODAG id is present */
+        dao->k_d_flags = GNRC_RPL_DAO_D_BIT;
+    }
+    else {
+        dao->k_d_flags = 0;
+    }
+
+    /* set the K flag to indicate that ACKs are required */
+    dao->k_d_flags |= GNRC_RPL_DAO_K_BIT;
+    dao->dao_sequence = dodag->dao_seq;
+    dao->reserved = 0;
+
+    if ((tmp = gnrc_icmpv6_build(pkt, ICMPV6_RPL_CTRL, GNRC_RPL_ICMPV6_CODE_DAO,
+                                 sizeof(icmpv6_hdr_t))) == NULL) {
+        DEBUG("RPL: Send DAO - no space left in packet buffer\n");
+        gnrc_pktbuf_release(pkt);
+        return;
+    }
+    pkt = tmp;
+    gnrc_rpl_send(pkt, dodag->iface, NULL, destination, &dodag->dodag_id);
 }
 
 void gnrc_rpl_send_DAO_ACK(gnrc_rpl_instance_t *inst, ipv6_addr_t *destination, uint8_t seq)

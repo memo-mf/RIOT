@@ -136,6 +136,14 @@ typedef enum {
      *          this type include the IPv6 address of the node.
      */
     GNRC_NETTYPE_L3_ROUTING,
+
+    /**
+     * @brief   Reports routing-relevant information about changes to locally 
+     *          registered addresses from the IPv6-layer to routing protocol 
+     *          like RPL.
+     *
+     */
+    GNRC_NETTYPE_MULTICAST_GROUP_CHANGE,
     /** @} */
 
     /**

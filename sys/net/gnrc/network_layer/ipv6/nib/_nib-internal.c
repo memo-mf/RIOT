@@ -28,6 +28,10 @@
 #include "_nib-internal.h"
 #include "_nib-router.h"
 
+#ifdef MODULE_GNRC_RPL
+#include "net/gnrc/rpl.h"
+#endif
+
 #define ENABLE_DEBUG 1
 #include "debug.h"
 
@@ -736,45 +740,75 @@ void _nib_offl_mc_clear(_nib_offl_mc_entry_t *dst)
     DEBUG("MC FT entry getting removed for: %s\n", ipv6_addr_to_str(addr_str, &dst->pfx, sizeof(addr_str)));
 
     if (dst->mode == _EMPTY) {
-        for (u_int8_t i = 0; i < dst->num_next_hops; i++)
+        for (size_t i = 0; i < dst->num_next_hops; i++)
         {
             if (dst->next_hop_list[i].next_hop != NULL) {
-            // check standard Unicast FT entries _dsts
-            _nib_offl_entry_t *ptr;
-            for (ptr = _dsts; _in_dsts(ptr); ptr++) {
+                bool in_use = false;
+                // check standard Unicast FT entries _dsts
+                _nib_offl_entry_t *ptr;
+                for (ptr = _dsts; _in_dsts(ptr); ptr++) {
 
-                /* there is a unicast dst pointing to next-hop => only remove dst */
-                if (dst->next_hop_list[i].next_hop == ptr->next_hop) {
-                    break;
-                }
-            }
-            // check Multicast FT entries
-            _nib_offl_mc_entry_t *mc_ptr;
-            for (mc_ptr = _mc_dsts; _in_mc_dsts(mc_ptr); mc_ptr++) {
-                // ignore the actual MC entry we are comparing this with
-                if (mc_ptr == dst) {
-                    continue;
-                }
-                /* there is another MC dst pointing to next-hop => only remove dst */
-
-                for (uint8_t j = 0; j < mc_ptr->num_next_hops; j++)
-                {
-                    if ((dst != mc_ptr) && (dst->next_hop_list[i].next_hop == mc_ptr->next_hop_list[j].next_hop)) {
+                    /* there is a unicast dst pointing to next-hop => only remove dst */
+                    if (dst->next_hop_list[i].next_hop == ptr->next_hop) {
+                        in_use = true;
                         break;
                     }
                 }
-            }
 
-            /* we iterated and found no further dst pointing to next-hop */
-            if (!_in_dsts(ptr) && !_in_mc_dsts(mc_ptr)) {
-                dst->next_hop_list[i].next_hop->mode &= ~(_DST);
-                _nib_onl_clear(dst->next_hop_list[i].next_hop);
+                // check Multicast FT entries
+                _nib_offl_mc_entry_t *mc_ptr;
+                for (mc_ptr = _mc_dsts; _in_mc_dsts(mc_ptr); mc_ptr++) {
+                    // ignore the actual MC entry we are comparing this with
+                    if (mc_ptr == dst) {
+                        continue;
+                    }
+                    /* if there is another MC dst pointing to next-hop => only remove dst */
+                    for (uint8_t j = 0; j < mc_ptr->num_next_hops; j++)
+                    {
+                        if ((dst != mc_ptr) && (dst->next_hop_list[i].next_hop == mc_ptr->next_hop_list[j].next_hop)) {
+                            in_use = true;
+                            break;
+                        }
+                    }
+                }
+
+                /* we iterated and found no further dst pointing to next-hop */
+                if (!in_use) {
+                    dst->next_hop_list[i].next_hop->mode &= ~(_DST);
+                    _nib_onl_clear(dst->next_hop_list[i].next_hop);
+                }
             }
         }
+
+        ipv6_addr_t addr = dst->pfx;
         memset(dst, 0, sizeof(_nib_offl_mc_entry_t));
+
+#ifdef MODULE_GNRC_RPL
+        // check if locally subscribe to this multicast group
+        gnrc_netif_t *netif= NULL;
+        while ((netif = gnrc_netif_iter(netif))) {
+            gnrc_netif_acquire(netif);
+            for (size_t i = 0; i < GNRC_NETIF_IPV6_GROUPS_NUMOF; i++) {
+                if (ipv6_addr_equal(&addr, &(netif->ipv6.groups[i]))) {
+                    gnrc_netif_release(netif);
+                    return;
+                }
+                
+            }
+            gnrc_netif_release(netif);
         }
-        
-        
+
+        // Propagate NO PATH to this destination upwards.
+        // any nib_mutex to unlock befiore this call and to lock again after?
+        for (size_t i = 0; i < GNRC_RPL_INSTANCES_NUMOF; i++) {
+            gnrc_rpl_instance_t *inst = &gnrc_rpl_instances[i];
+            if (inst->state == 0) {
+                continue;
+            }
+            gnrc_rpl_send_DAO_No_Path(inst, NULL, &addr);      
+        }
+#endif
+
     }
     else {
         DEBUG("nib: offlink MC entry %s/%u with mode %u not cleared\n",
@@ -827,20 +861,6 @@ void _nib_offl_mc_prune(_nib_mc_nexthop_t *mc_next_hop)
         }
     }
     /* we iterated and found no further off link entry pointing to next-hop */
-    DEBUG("nib: --> 3: ");
-    if (_in_dsts(ptr))
-    {
-        DEBUG("There is another UC entry using this on-link node. ");
-    } else {
-        DEBUG("There is no other UC entry using this on-link node. ");
-    }
-    if (_in_mc_dsts(mc_ptr))
-    {
-        DEBUG("There is another MC entry using this on-link node.");
-    } else {
-        DEBUG("There is no other MC entry using this on-link node. ");
-    }
-    DEBUG("\n");
     
     if (!_in_dsts(ptr) && !_in_mc_dsts(mc_ptr)) {
         DEBUG("nib: --> 4: removing onl node\n");
@@ -850,9 +870,10 @@ void _nib_offl_mc_prune(_nib_mc_nexthop_t *mc_next_hop)
     DEBUG("nib: --> 5: removing next hop entry and reordering the array \n");
     _nib_offl_mc_remove_from_next_hop_list(mc_next_hop);
 
-    // no more next hops -> remove whole entry
+    // no more next hops -> remove whole entry, and advertise with NO PATH DAO
     if (offl_mc_entry->num_next_hops == 0)
-    {
+    {   
+        
         offl_mc_entry->mode &= ~(_FT);
         _nib_offl_mc_clear(offl_mc_entry);
     }
@@ -1001,6 +1022,11 @@ static _nib_offl_mc_entry_t *_nib_offl_mc_get_match(const ipv6_addr_t *dst)
     _nib_offl_mc_entry_t *res = NULL;
     uint8_t best_match = 0;
 
+    if (!ipv6_addr_is_multicast(dst)) {
+        return res;
+    }
+    
+
     DEBUG("nib: get MC match for destination %s from NIB\n",
           ipv6_addr_to_str(addr_str, dst, sizeof(addr_str)));
     for (_nib_offl_mc_entry_t *entry = _mc_dsts; _in_mc_dsts(entry); entry++) {
@@ -1070,7 +1096,7 @@ int _nib_get_route(const ipv6_addr_t *dst, gnrc_pktsnip_t *pkt,
 
     if (((offl == NULL) && offl_mc == NULL) ||
         /* give default route precedence over off-link PLEs */
-        ((offl->mode == _PL) && !(offl->flags & _PFX_ON_LINK))) {
+        ((offl != NULL) && (offl->mode == _PL) && !(offl->flags & _PFX_ON_LINK))) {
         _nib_dr_entry_t *router = _nib_drl_get_dr();
 
         if ((router == NULL) && (offl == NULL)) {

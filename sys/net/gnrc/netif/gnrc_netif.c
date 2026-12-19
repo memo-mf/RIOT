@@ -43,6 +43,10 @@
 #include "ztimer.h"
 #endif
 
+#if IS_USED(MODULE_GNRC_NETAPI_NOTIFY)
+#include "net/gnrc/netapi/notify.h"
+#endif
+
 #include "net/gnrc/netif.h"
 #include "net/gnrc/netif/internal.h"
 #include "net/gnrc/tx_sync.h"
@@ -882,6 +886,17 @@ int gnrc_netif_ipv6_group_join_internal(gnrc_netif_t *netif,
         return -ENOMEM;
     }
     memcpy(&netif->ipv6.groups[idx], addr, sizeof(netif->ipv6.groups[idx]));
+
+#if IS_USED(MODULE_GNRC_NETAPI_NOTIFY)
+    // Notify Modules above, that a new Multicast Group was joined.
+    netapi_notify_addr_change_t data = {
+                                        .addr = *addr,
+                                        .if_pid = netif->pid};
+    gnrc_netapi_notify(GNRC_NETTYPE_MULTICAST_GROUP_CHANGE, 
+        GNRC_NETREG_DEMUX_CTX_ALL, NETAPI_NOTIFY_GROUP_JOINED, 
+        &data, sizeof(data));
+#endif
+
     /* TODO:
      *  - MLD action
      */
@@ -943,11 +958,23 @@ void gnrc_netif_ipv6_group_leave_internal(gnrc_netif_t *netif,
         }
     }
     if (idx >= 0) {
-        ipv6_addr_set_unspecified(&netif->ipv6.groups[idx]);
+        ipv6_addr_set_unspecified(&netif->ipv6.groups[idx]);      
         /* TODO:
          *  - MLD action */
     }
     gnrc_netif_release(netif);
+
+#if IS_USED(MODULE_GNRC_NETAPI_NOTIFY)
+    // Notify Modules above, that a new Multicast Group was joined.
+    if (idx >= 0) {
+        netapi_notify_addr_change_t data = {
+                                            .addr = *addr,
+                                            .if_pid = netif->pid};
+        gnrc_netapi_notify(GNRC_NETTYPE_MULTICAST_GROUP_CHANGE, 
+            GNRC_NETREG_DEMUX_CTX_ALL, NETAPI_NOTIFY_GROUP_LEFT, 
+            &data, sizeof(data));
+    }
+#endif
 }
 
 int gnrc_netif_ipv6_group_idx(gnrc_netif_t *netif, const ipv6_addr_t *addr)
@@ -2151,6 +2178,33 @@ static void _event_cb(netdev_t *dev, netdev_event_t event)
                 break;
             case NETDEV_EVENT_RX_COMPLETE:
                 pkt = netif->ops->recv(netif);
+                //remove following block, dumb testing solution
+                if (pkt != NULL) {
+                    /* Drop packets between Root and Leaf for 2-hop desk testing */
+                    gnrc_pktsnip_t *netif_snip = gnrc_pktsnip_search_type(pkt, GNRC_NETTYPE_NETIF);
+                    if (netif_snip != NULL) {
+                                gnrc_netif_hdr_t *hdr = netif_snip->data;
+                        uint8_t *src = gnrc_netif_hdr_get_src_addr(hdr);
+
+                        static const uint8_t root_l2[] = { 0xa6, 0x66, 0xf7, 0x7f, 0x8f, 0xc7, 0xac, 0xa4 };
+                        static const uint8_t leaf_l2[] = { 0x66, 0xeb, 0x18, 0xfe, 0x43, 0xd4, 0x34, 0xcb };
+
+                        bool src_is_endpoint = (hdr->src_l2addr_len == sizeof(root_l2)) &&
+                                            ((memcmp(src, root_l2, sizeof(root_l2)) == 0) ||
+                                                (memcmp(src, leaf_l2, sizeof(leaf_l2)) == 0));
+
+                        bool me_is_endpoint = (netif->l2addr_len == sizeof(root_l2)) &&
+                                            ((memcmp(netif->l2addr, root_l2, sizeof(root_l2)) == 0) ||
+                                            (memcmp(netif->l2addr, leaf_l2, sizeof(leaf_l2)) == 0));
+
+                        if (src_is_endpoint && me_is_endpoint) {
+                            gnrc_pktbuf_release(pkt);
+                            break;
+                        }
+                    }
+                }
+                //remove previous block, dumb testing solution
+
                 /* send packet previously queued within netif due to the lower
                  * layer being busy.
                  * Further packets will be sent on later TX_COMPLETE */
@@ -2160,6 +2214,7 @@ static void _event_cb(netdev_t *dev, netdev_event_t event)
                     _pass_on_packet(pkt);
                 }
                 break;
+
 #if IS_USED(MODULE_NETDEV_LEGACY_API)
 #  if IS_USED(MODULE_NETSTATS_L2) || IS_USED(MODULE_GNRC_NETIF_PKTQ)
             case NETDEV_EVENT_TX_COMPLETE:

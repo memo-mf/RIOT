@@ -795,6 +795,8 @@ static void _send_L3_multicast(gnrc_pktsnip_t *pkt, bool prep_hdr, ipv6_addr_t *
 
 }
 
+#ifdef MODULE_GNRC_IPV6_ROUTER 
+#ifdef MODULE_GNRC_RPL
 static void _forward_rpl_multicast_hop(gnrc_pktsnip_t *pkt, bool prep_hdr, ipv6_addr_t *next_hop,
                           gnrc_netif_t *netif, ipv6_addr_t *prev_hop, u_int8_t netif_hdr_flags) 
 {   
@@ -917,14 +919,9 @@ static void _forward_rpl_multicast(gnrc_pktsnip_t *pkt, bool prep_hdr,
         _forward_rpl_multicast_hop(pkt, prep_hdr, &default_route.next_hop, netif_out, 
             prev_hop, netif_hdr_flags);
     }
-
-
-    // hold as many ref to pkt, but without the netif_hdr (need to built new ones for each target)
-    // for (number of next hops + 1 (default route)): 
-        // to get L2 adresses of candidates use gnrc_ipv6_nib_get_next_hop_l2addr
-        // if prev_hop adress is same as source L2 address, skip, release this one reference
-        // else built new netif_hdr for this next hops L2 address, and send to interface
 }
+#endif
+#endif
 
 
 static void _send_to_self(gnrc_pktsnip_t *pkt, bool prep_hdr,
@@ -1010,7 +1007,7 @@ static void _send(gnrc_pktsnip_t *pkt, bool prep_hdr)
 
     if (ipv6_addr_is_multicast(&ipv6_hdr->dst)) {
         if (ipv6_addr_is_link_local(&ipv6_hdr->dst)) {
-            DEBUG("ipv6: sending link local Multicast L2 multicastcasting\n");
+            DEBUG("ipv6: sending link local Multicast\n");
             _send_multicast(pkt, prep_hdr, netif, netif_hdr_flags);
         } 
 
